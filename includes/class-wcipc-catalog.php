@@ -363,32 +363,10 @@ class WCIPC_Catalog {
 			return '';
 		}
 
-		$is_order_received = function_exists( 'is_order_received_page' ) && is_order_received_page();
-		$before_html       = '';
-		$after_html        = '';
-		if ( ! $is_order_received && class_exists( 'WCIPC_Single_Product' ) && method_exists( 'WCIPC_Single_Product', 'get_product_custom_checkout_sections' ) ) {
-			$active_pid = WCIPC_Single_Product::get_active_product_id();
-			if ( $active_pid > 0 ) {
-				$product_sections = WCIPC_Single_Product::get_product_custom_checkout_sections( $active_pid );
-				$before_html      = $product_sections['before'];
-				$after_html       = $product_sections['after'];
-			}
-		}
-
 		ob_start();
 		echo $btn_fallback_css; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Generated sanitized CSS rules.
 		echo '<div id="custom-direct-checkout-wrapper" class="' . esc_attr( $wrapper_cls ) . '" data-sp-checkout="1" data-catalog-checkout="1" style="--brand-color:' . esc_attr( $accent ) . ';">';
-		if ( '' !== $before_html ) {
-			echo "\n<!-- FunnelCrafts Product Before Checkout Content & CSS -->\n";
-			echo '<div class="wcipc-offer-custom-block wcipc-offer-before-checkout wcipc-sp-before-checkout">' . $before_html . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html landing content, CSS & script injection.
-			echo "\n<!-- /FunnelCrafts Product Before Checkout Content & CSS -->\n";
-		}
 		echo $checkout_html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-		if ( '' !== $after_html ) {
-			echo "\n<!-- FunnelCrafts Product After Checkout Content & CSS -->\n";
-			echo '<div class="wcipc-offer-custom-block wcipc-offer-after-checkout wcipc-sp-after-checkout">' . $after_html . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html landing content, CSS & script injection.
-			echo "\n<!-- /FunnelCrafts Product After Checkout Content & CSS -->\n";
-		}
 		echo '</div>';
 		self::$direct_markup_cache = ob_get_clean();
 		return self::$direct_markup_cache;

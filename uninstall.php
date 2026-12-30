@@ -32,6 +32,7 @@ $options = array(
 	'wcipc_catalog_settings',
 	'wcipc_protection_settings',
 	'wcipc_protection_log',
+	'wcipc_prot_ledger',
 	'wcipc_incomplete_orders_settings',
 	'wcipc_inc_table_migrated_v717',
 	'wcipc_inc_schema_ver',
@@ -87,10 +88,6 @@ if ( isset( $wpdb ) ) {
 			'_wcipc_sp_after_checkout_code'
 		)
 	);
-}
-
-if ( function_exists( 'wp_unschedule_hook' ) ) {
-	wp_unschedule_hook( 'wcipc_async_pixel_purchase' );
 }
 
 if ( function_exists( 'wc_get_orders' ) ) {

@@ -1,5 +1,10 @@
 # FunnelCrafts Changelog
 
+## 1.3.1
+- Removed Product-Specific Script Injection: Removed all Product Checkout script/content injection controls and handlers, leaving Global Header & Footer Scripts / CSS and Per-Offer Funnel Scripts clean.
+- Faster Checkout Order Placing Everywhere: Removed blocking/shutdown Meta CAPI and TikTok Events API waits and simultaneous AddPaymentInfo admin-ajax bursts on Place Order clicks, replaced per-order transient storms and unindexed order table scans with an O(1) rolling protection ledger (wcipc_prot_ledger), simplified Incomplete Orders cleanup to tight single-index queries, and memoized checkout field customization.
+- Plugin Author Metadata Update: Corrected plugin author name to Kazi Bellal.
+
 ## 1.3.0
 - Individual Product Content Under Product Checkout: Replaced global Product Checkout header/footer script injection with an Individual Product Before & After Checkout Content editor (post meta storage per product, AJAX switcher & live saver), and removed redundant Catalog header/footer script injection in favor of global Header & Footer Scripts / CSS.
 - SwiftSlide Mobile 1 or 2 Images: Unlocked mobile slide count so users can select 1 or 2 images on mobile (with configurable mobile slide spacing when showing 2 images) across Sliders Studio, live preview, frontend JS, CSS SSR fallback, directory cards, and WP table view.

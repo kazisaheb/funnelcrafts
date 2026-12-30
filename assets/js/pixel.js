@@ -389,7 +389,7 @@
 	}
 
 	function sendServerRelay(action, eventName, params, eventId) {
-		if (!data.ajaxUrl || !data.capiNonce || !eventId || eventName === 'Purchase') return;
+		if (!data.ajaxUrl || !data.capiNonce || !eventId || eventName === 'Purchase' || eventName === 'AddPaymentInfo') return;
 		try {
 			var payload = {
 				action: action,

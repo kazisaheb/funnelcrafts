@@ -47,6 +47,7 @@ class WCIPC_Checkout_Customizer {
 	private $is_checkout_ctx_cache = null;
 	private $customer_synced       = false;
 	private $locale_cache          = null;
+	private $checkout_fields_cache = array();
 
 	public function __construct( WCIPC_License $license ) {
 		$this->license = $license;
@@ -1144,6 +1145,7 @@ class WCIPC_Checkout_Customizer {
 				}
 			}
 			WC()->customer->set_calculated_shipping( true );
+			$this->customer_synced = true;
 		}
 
 		return $data;
@@ -1565,8 +1567,24 @@ class WCIPC_Checkout_Customizer {
 	}
 
 	public function filter_checkout_fields( $fields ) {
-		if ( ! $this->is_customization_active() ) {
+		if ( ! $this->is_checkout_context() || ! $this->is_customization_active() ) {
 			return $fields;
+		}
+
+		$offer_id = self::resolve_active_offer_id();
+		$is_sp    = ( 0 === $offer_id && class_exists( 'WCIPC_Single_Product' ) && WCIPC_Single_Product::is_active_context() );
+		$b_keys   = ( isset( $fields['billing'] ) && is_array( $fields['billing'] ) ) ? implode( ',', array_keys( $fields['billing'] ) ) : '';
+		$cache_k  = ( $is_sp ? 'sp' : strval( $offer_id ) ) . '|' . md5( $b_keys );
+		if ( isset( $this->checkout_fields_cache[ $cache_k ] ) ) {
+			$cached              = $fields;
+			$cached['billing']   = $this->checkout_fields_cache[ $cache_k ]['billing'];
+			if ( $this->checkout_fields_cache[ $cache_k ]['hide_shipping'] ) {
+				$cached['shipping'] = array();
+			}
+			if ( $this->checkout_fields_cache[ $cache_k ]['hide_order_comments'] && isset( $cached['order']['order_comments'] ) ) {
+				unset( $cached['order']['order_comments'] );
+			}
+			return $cached;
 		}
 
 		$settings = self::get_settings();
@@ -1714,6 +1732,14 @@ class WCIPC_Checkout_Customizer {
 				}
 				$fields['billing'][ $k ]['class'] = array_values( array_unique( $cls ) );
 			}
+		}
+
+		if ( isset( $cache_k ) ) {
+			$this->checkout_fields_cache[ $cache_k ] = array(
+				'billing'             => isset( $fields['billing'] ) && is_array( $fields['billing'] ) ? $fields['billing'] : array(),
+				'hide_shipping'       => ! empty( $settings['hide_shipping_info'] ),
+				'hide_order_comments' => ! empty( $settings['hide_additional_info'] ),
+			);
 		}
 
 		return $fields;

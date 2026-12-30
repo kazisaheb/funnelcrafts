@@ -748,6 +748,10 @@ class WCIPC_Incomplete_Orders {
 		// Guard against late-arriving blur XHR or beforeunload sendBeacon AFTER customer already completed a real order!
 		$last10 = strlen( $phone_norm ) >= 10 ? substr( $phone_norm, -10 ) : $phone_norm;
 		if ( ! empty( $settings['auto_remove_completed'] ) ) {
+			if ( '' !== $last10 && class_exists( 'WCIPC_Protection' ) && WCIPC_Protection::has_recent_ledger_phone( $phone_norm, 180 ) ) {
+				$this->cleanup_completed_order( $phone_norm, $sess_tok );
+				wp_send_json_success( array( 'message' => 'Skipped — matching order recently placed.', 'skipped' => true ) );
+			}
 			if ( '' !== $last10 && get_transient( 'wcipc_inc_done_ph_' . md5( $last10 ) ) ) {
 				wp_send_json_success( array( 'message' => 'Skipped — order already completed.', 'skipped' => true ) );
 			}
@@ -993,52 +997,45 @@ class WCIPC_Incomplete_Orders {
 		}
 		self::$cleaned_this_req[ $req_key ] = true;
 
-		// Set 10-minute server-side lock so late blur XHR / beforeunload sendBeacon NEVER re-inserts this lead!
-		if ( strlen( $last10 ) >= 8 ) {
-			set_transient( 'wcipc_inc_done_ph_' . md5( $last10 ), 1, 10 * MINUTE_IN_SECONDS );
-		}
+		// Lock out late blur XHR / beforeunload sendBeacon using session transient (phone lock is handled by WCIPC_Protection ledger + fallback transient only when session absent).
 		if ( '' !== $sess_tok ) {
 			set_transient( 'wcipc_inc_done_sess_' . md5( $sess_tok ), 1, 10 * MINUTE_IN_SECONDS );
+		} elseif ( strlen( $last10 ) >= 8 ) {
+			set_transient( 'wcipc_inc_done_ph_' . md5( $last10 ), 1, 10 * MINUTE_IN_SECONDS );
 		}
 
 		global $wpdb;
-		$table_name = self::get_table_name();
-		$conds      = array();
-		$params     = array();
+		$table_name   = self::get_table_name();
+		$deleted_rows = 0;
+
+		// Run tight single-index equality DELETEs instead of multi-column OR scans so InnoDB hits B-Tree keys directly (< 0.5ms).
+		if ( '' !== $sess_tok ) {
+			$deleted_rows += intval(
+				$wpdb->query(
+					$wpdb->prepare(
+						"DELETE FROM {$table_name}
+						 WHERE session_token = %s
+						   AND status IN ('Incomplete', '')",
+						$sess_tok
+					)
+				)
+			);
+		}
 
 		if ( strlen( $norm ) >= 6 ) {
-			$candidates = class_exists( 'WCIPC_Protection' )
-				? WCIPC_Protection::build_phone_query_candidates( $norm )
-				: array_values( array_unique( array_filter( array( $norm, $raw_phone, $last10 ) ) ) );
-			if ( '' !== $raw_phone && ! in_array( $raw_phone, $candidates, true ) ) {
-				$candidates[] = $raw_phone;
-			}
-			$in_ph  = implode( ',', array_fill( 0, count( $candidates ), '%s' ) );
-			$conds[] = "phone_normalized IN ({$in_ph})";
-			$params  = array_merge( $params, $candidates );
-			$conds[] = "phone IN ({$in_ph})";
-			$params  = array_merge( $params, $candidates );
+			$deleted_rows += intval(
+				$wpdb->query(
+					$wpdb->prepare(
+						"DELETE FROM {$table_name}
+						 WHERE phone_normalized = %s
+						   AND status IN ('Incomplete', '')",
+						$norm
+					)
+				)
+			);
 		}
 
-		if ( '' !== $sess_tok ) {
-			$conds[]  = 'session_token = %s';
-			$params[] = $sess_tok;
-		}
-
-		if ( empty( $conds ) ) {
-			return;
-		}
-
-		$or_sql = implode( ' OR ', $conds );
-		$deleted_rows = $wpdb->query(
-			$wpdb->prepare(
-				"DELETE FROM {$table_name}
-				 WHERE status IN ('Incomplete', '')
-				   AND ({$or_sql})",
-				$params
-			)
-		);
-		if ( intval( $deleted_rows ) > 0 ) {
+		if ( $deleted_rows > 0 ) {
 			self::flush_pending_count_cache();
 		}
 	}

@@ -7,10 +7,12 @@ class WCIPC_Protection {
 
 	const OPTION_KEY    = 'wcipc_protection_settings';
 	const LOG_OPTION    = 'wcipc_protection_log';
+	const LEDGER_OPTION = 'wcipc_prot_ledger';
 	const COOKIE_NAME   = 'wcipc_order_lock';
 	const MAX_LOG_ITEMS = 25;
 
 	private static $settings_cache  = null;
+	private static $ledger_cache    = null;
 	private static $recorded_orders = array();
 
 	/**
@@ -603,52 +605,6 @@ class WCIPC_Protection {
 	}
 
 	/**
-	 * Ultra-fast single-query DB check for IP cooldown (HPOS + Legacy compatible, < 2ms).
-	 */
-	private static function has_recent_db_order_for_ip( $ip, $minutes ) {
-		if ( '' === $ip || '0.0.0.0' === $ip || $minutes <= 0 ) {
-			return false;
-		}
-		global $wpdb;
-		if ( ! isset( $wpdb ) ) {
-			return false;
-		}
-
-		$cutoff_gmt = gmdate( 'Y-m-d H:i:s', time() - ( intval( $minutes ) * MINUTE_IN_SECONDS ) );
-
-		if ( self::is_hpos_enabled() ) {
-			$found = $wpdb->get_var(
-				$wpdb->prepare(
-					"SELECT 1 FROM {$wpdb->prefix}wc_orders
-					 WHERE ip_address = %s
-					   AND date_created_gmt >= %s
-					   AND status IN ('wc-processing','wc-completed','wc-on-hold','wc-pending','wc-confirmed')
-					 LIMIT 1",
-					$ip,
-					$cutoff_gmt
-				)
-			);
-			return ! empty( $found );
-		}
-
-		$found = $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT 1
-				 FROM {$wpdb->posts} p
-				 INNER JOIN {$wpdb->postmeta} pm ON p.ID = pm.post_id AND pm.meta_key = '_customer_ip_address'
-				 WHERE p.post_type = 'shop_order'
-				   AND p.post_status IN ('wc-processing','wc-completed','wc-on-hold','wc-pending','wc-confirmed')
-				   AND p.post_date_gmt >= %s
-				   AND pm.meta_value = %s
-				 LIMIT 1",
-				$cutoff_gmt,
-				$ip
-			)
-		);
-		return ! empty( $found );
-	}
-
-	/**
 	 * Build indexed phone string variants from normalized digits for fast MySQL IN (...) lookups.
 	 *
 	 * @param string $norm_phone Normalized phone digits.
@@ -684,60 +640,115 @@ class WCIPC_Protection {
 	}
 
 	/**
-	 * Indexed SQL check for recent orders by normalized phone (HPOS + Legacy compatible, < 1ms).
-	 * Uses indexed IN (...) equality candidates instead of full-table string transformations.
+	 * Load non-autoloaded fast rolling order-guard ledger (O(1) phone/IP/duplicate/rate-limit lookup).
+	 * Seeds once from the last 24h orders on first run so existing stores lose zero cooldown history.
 	 */
-	private static function has_recent_db_order_for_phone( $norm_phone, $minutes ) {
-		$last10 = self::phone_last_10( $norm_phone );
-		if ( strlen( $last10 ) < 8 || $minutes <= 0 ) {
-			return false;
+	private static function get_ledger( $force_fresh = false ) {
+		if ( ! $force_fresh && is_array( self::$ledger_cache ) ) {
+			return self::$ledger_cache;
 		}
-		global $wpdb;
-		if ( ! isset( $wpdb ) ) {
-			return false;
+		if ( $force_fresh ) {
+			wp_cache_delete( self::LEDGER_OPTION, 'options' );
 		}
-
-		$candidates = self::build_phone_query_candidates( $norm_phone );
-		if ( empty( $candidates ) ) {
-			return false;
-		}
-
-		$cutoff_gmt   = gmdate( 'Y-m-d H:i:s', time() - ( intval( $minutes ) * MINUTE_IN_SECONDS ) );
-		$placeholders = implode( ',', array_fill( 0, count( $candidates ), '%s' ) );
-
-		if ( self::is_hpos_enabled() ) {
-			$params = array_merge( array( $cutoff_gmt ), $candidates );
-			$found  = $wpdb->get_var(
-				$wpdb->prepare(
-					"SELECT 1
-					 FROM {$wpdb->prefix}wc_orders o
-					 INNER JOIN {$wpdb->prefix}wc_order_addresses a ON o.id = a.order_id AND a.address_type = 'billing'
-					 WHERE o.date_created_gmt >= %s
-					   AND o.status IN ('wc-processing','wc-completed','wc-on-hold','wc-pending','wc-confirmed')
-					   AND a.phone IN ({$placeholders})
-					 LIMIT 1",
-					$params
-				)
+		$raw = get_option( self::LEDGER_OPTION, false );
+		if ( is_array( $raw ) && ! empty( $raw['seeded'] ) ) {
+			$ledger = array(
+				'seeded' => 1,
+				'phones' => isset( $raw['phones'] ) && is_array( $raw['phones'] ) ? $raw['phones'] : array(),
+				'ips'    => isset( $raw['ips'] ) && is_array( $raw['ips'] ) ? $raw['ips'] : array(),
+				'dups'   => isset( $raw['dups'] ) && is_array( $raw['dups'] ) ? $raw['dups'] : array(),
+				'rl_ip'  => isset( $raw['rl_ip'] ) && is_array( $raw['rl_ip'] ) ? $raw['rl_ip'] : array(),
+				'rl_ph'  => isset( $raw['rl_ph'] ) && is_array( $raw['rl_ph'] ) ? $raw['rl_ph'] : array(),
 			);
-			return ! empty( $found );
+			self::$ledger_cache = $ledger;
+			return $ledger;
 		}
 
-		$params = array_merge( $candidates, array( $cutoff_gmt ) );
-		$found  = $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT 1
-				 FROM {$wpdb->postmeta} pm
-				 INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
-				 WHERE pm.meta_key = '_billing_phone'
-				   AND pm.meta_value IN ({$placeholders})
-				   AND p.post_type = 'shop_order'
-				   AND p.post_status IN ('wc-processing','wc-completed','wc-on-hold','wc-pending','wc-confirmed')
-				   AND p.post_date_gmt >= %s
-				 LIMIT 1",
-				$params
-			)
+		// One-time seed from recent orders (last 24h, capped at 250) so upgrades never re-scan order tables during checkouts.
+		$ledger = array(
+			'seeded' => 1,
+			'phones' => array(),
+			'ips'    => array(),
+			'dups'   => array(),
+			'rl_ip'  => array(),
+			'rl_ph'  => array(),
 		);
-		return ! empty( $found );
+		global $wpdb;
+		if ( isset( $wpdb ) ) {
+			$cutoff_gmt = gmdate( 'Y-m-d H:i:s', time() - DAY_IN_SECONDS );
+			if ( self::is_hpos_enabled() ) {
+				$rows = $wpdb->get_results(
+					$wpdb->prepare(
+						"SELECT UNIX_TIMESTAMP(o.date_created_gmt) AS ts, o.ip_address AS ip, a.phone AS phone
+						 FROM {$wpdb->prefix}wc_orders o
+						 LEFT JOIN {$wpdb->prefix}wc_order_addresses a ON o.id = a.order_id AND a.address_type = 'billing'
+						 WHERE o.date_created_gmt >= %s
+						   AND o.status IN ('wc-processing','wc-completed','wc-on-hold','wc-pending','wc-confirmed')
+						 ORDER BY o.id DESC
+						 LIMIT 250",
+						$cutoff_gmt
+					),
+					ARRAY_A
+				);
+			} else {
+				$rows = $wpdb->get_results(
+					$wpdb->prepare(
+						"SELECT UNIX_TIMESTAMP(p.post_date_gmt) AS ts,
+							MAX(CASE WHEN pm.meta_key = '_billing_phone' THEN pm.meta_value END) AS phone,
+							MAX(CASE WHEN pm.meta_key = '_customer_ip_address' THEN pm.meta_value END) AS ip
+						 FROM {$wpdb->posts} p
+						 INNER JOIN {$wpdb->postmeta} pm ON p.ID = pm.post_id AND pm.meta_key IN ('_billing_phone','_customer_ip_address')
+						 WHERE p.post_type = 'shop_order'
+						   AND p.post_status IN ('wc-processing','wc-completed','wc-on-hold','wc-pending','wc-confirmed')
+						   AND p.post_date_gmt >= %s
+						 GROUP BY p.ID
+						 ORDER BY p.ID DESC
+						 LIMIT 250",
+						$cutoff_gmt
+					),
+					ARRAY_A
+				);
+			}
+
+			if ( is_array( $rows ) ) {
+				foreach ( $rows as $row ) {
+					$ts = intval( $row['ts'] ?? 0 );
+					if ( $ts <= 0 ) {
+						continue;
+					}
+					$last10 = self::phone_last_10( self::normalize_phone( (string) ( $row['phone'] ?? '' ) ) );
+					if ( strlen( $last10 ) >= 8 && ( empty( $ledger['phones'][ $last10 ] ) || $ts > $ledger['phones'][ $last10 ] ) ) {
+						$ledger['phones'][ $last10 ] = $ts;
+					}
+					$ip_val = trim( (string) ( $row['ip'] ?? '' ) );
+					if ( '' !== $ip_val && '0.0.0.0' !== $ip_val ) {
+						$ip_k = md5( $ip_val );
+						if ( empty( $ledger['ips'][ $ip_k ] ) || $ts > $ledger['ips'][ $ip_k ] ) {
+							$ledger['ips'][ $ip_k ] = $ts;
+						}
+					}
+				}
+			}
+		}
+
+		update_option( self::LEDGER_OPTION, $ledger, false );
+		self::$ledger_cache = $ledger;
+		return $ledger;
+	}
+
+	/**
+	 * Fast O(1) check whether a normalized phone recently placed an order in the ledger.
+	 */
+	public static function has_recent_ledger_phone( $norm_phone, $seconds = 180 ) {
+		$last10 = self::phone_last_10( $norm_phone );
+		if ( strlen( $last10 ) < 8 ) {
+			return false;
+		}
+		$ledger = self::get_ledger();
+		if ( empty( $ledger['phones'][ $last10 ] ) ) {
+			return false;
+		}
+		return ( intval( $ledger['phones'][ $last10 ] ) >= ( time() - max( 1, intval( $seconds ) ) ) );
 	}
 
 	private static function get_cart_product_signature() {
@@ -901,23 +912,26 @@ class WCIPC_Protection {
 			return array( 'reason' => 'cookie_cooldown', 'message' => $msg_cookie );
 		}
 
-		// LAYER 6: Normalized Last-10-Digit Phone Cooldown (Fast Transient + Authoritative WooCommerce DB Check).
+		// LAYER 6: Normalized Last-10-Digit Phone Cooldown (O(1) Single-Read Ledger).
+		$ledger     = self::get_ledger();
+		$now        = time();
 		$phone_mins = max( 0, intval( $settings['phone_cooldown_mins'] ?? 1440 ) );
 		if ( $phone_mins > 0 && strlen( $last10 ) >= 8 ) {
 			$msg_phone = trim( (string) ( $settings['msg_phone'] ?? '' ) ) ?: $msg_blocked;
-			$p_cd_key  = 'wcipc_cd_ph_' . md5( $last10 );
-			if ( get_transient( $p_cd_key ) || self::has_recent_db_order_for_phone( $phone, $phone_mins ) ) {
+			$ph_cutoff = $now - ( $phone_mins * MINUTE_IN_SECONDS );
+			if ( ( ! empty( $ledger['phones'][ $last10 ] ) && intval( $ledger['phones'][ $last10 ] ) >= $ph_cutoff ) || get_transient( 'wcipc_cd_ph_' . md5( $last10 ) ) ) {
 				self::log_blocked_attempt( 'Phone Cooldown', $phone, $ip, $source );
 				return array( 'reason' => 'phone_cooldown', 'message' => $msg_phone );
 			}
 		}
 
-		// LAYER 7: IP Address Cooldown (Fast Transient + Authoritative WooCommerce DB Check).
+		// LAYER 7: IP Address Cooldown (O(1) Single-Read Ledger).
 		$ip_mins = max( 0, intval( $settings['ip_cooldown_mins'] ?? 5 ) );
 		if ( $ip_mins > 0 && '' !== $ip && '0.0.0.0' !== $ip ) {
 			$msg_ip    = trim( (string) ( $settings['msg_ip'] ?? '' ) ) ?: $msg_blocked;
-			$ip_cd_key = 'wcipc_cd_ip_' . md5( $ip );
-			if ( get_transient( $ip_cd_key ) || self::has_recent_db_order_for_ip( $ip, $ip_mins ) ) {
+			$ip_hash   = md5( $ip );
+			$ip_cutoff = $now - ( $ip_mins * MINUTE_IN_SECONDS );
+			if ( ( ! empty( $ledger['ips'][ $ip_hash ] ) && intval( $ledger['ips'][ $ip_hash ] ) >= $ip_cutoff ) || get_transient( 'wcipc_cd_ip_' . $ip_hash ) ) {
 				self::log_blocked_attempt( 'IP Cooldown', $phone, $ip, $source );
 				return array( 'reason' => 'ip_cooldown', 'message' => $msg_ip );
 			}
@@ -927,8 +941,9 @@ class WCIPC_Protection {
 		if ( ! empty( $settings['duplicate_guard_enabled'] ) && '' !== $last10 ) {
 			$cart_sig = self::get_cart_product_signature();
 			if ( '' !== $cart_sig ) {
-				$dup_key = 'wcipc_dup_' . md5( $last10 . '|' . $cart_sig );
-				if ( get_transient( $dup_key ) ) {
+				$dup_window = max( 60, intval( $settings['duplicate_window_mins'] ?? 10 ) * MINUTE_IN_SECONDS );
+				$dup_hash   = md5( $last10 . '|' . $cart_sig );
+				if ( ( ! empty( $ledger['dups'][ $dup_hash ] ) && intval( $ledger['dups'][ $dup_hash ] ) >= ( $now - $dup_window ) ) || get_transient( 'wcipc_dup_' . $dup_hash ) ) {
 					$msg_phone = trim( (string) ( $settings['msg_phone'] ?? '' ) ) ?: $msg_blocked;
 					self::log_blocked_attempt( 'Duplicate Order Guard', $phone, $ip, $source );
 					return array( 'reason' => 'duplicate_product', 'message' => $msg_phone );
@@ -948,19 +963,23 @@ class WCIPC_Protection {
 				$phone
 			);
 
-			$max_orders = max( 1, intval( $limit_cfg['max_orders'] ?? 3 ) );
+			$max_orders  = max( 1, intval( $limit_cfg['max_orders'] ?? 3 ) );
+			$window_secs = max( 60, intval( $limit_cfg['window_secs'] ?? ( 30 * MINUTE_IN_SECONDS ) ) );
 
 			if ( '' !== $ip && '0.0.0.0' !== $ip ) {
-				$ip_key = 'wcipc_rl_ip_' . md5( $ip );
-				if ( intval( get_transient( $ip_key ) ) >= $max_orders ) {
+				$ip_hash = md5( $ip );
+				$rl_row  = $ledger['rl_ip'][ $ip_hash ] ?? null;
+				$ip_cnt  = ( is_array( $rl_row ) && intval( $rl_row['start'] ?? 0 ) >= ( $now - $window_secs ) ) ? intval( $rl_row['cnt'] ?? 0 ) : 0;
+				if ( $ip_cnt >= $max_orders ) {
 					self::log_blocked_attempt( 'IP Rate Limit', $phone, $ip, $source );
 					return array( 'reason' => 'rate_limit_ip', 'message' => $msg_blocked );
 				}
 			}
 
 			if ( '' !== $last10 ) {
-				$ph_key = 'wcipc_rl_ph_' . md5( $last10 );
-				if ( intval( get_transient( $ph_key ) ) >= $max_orders ) {
+				$ph_row = $ledger['rl_ph'][ $last10 ] ?? null;
+				$ph_cnt = ( is_array( $ph_row ) && intval( $ph_row['start'] ?? 0 ) >= ( $now - $window_secs ) ) ? intval( $ph_row['cnt'] ?? 0 ) : 0;
+				if ( $ph_cnt >= $max_orders ) {
 					self::log_blocked_attempt( 'Phone Rate Limit', $phone, $ip, $source );
 					return array( 'reason' => 'rate_limit_phone', 'message' => $msg_blocked );
 				}
@@ -1050,7 +1069,8 @@ class WCIPC_Protection {
 	}
 
 	/**
-	 * Record IP/Phone cooldown transients, duplicate signature, rate-limit counters & browser cookie once per order.
+	 * Record IP/Phone cooldown, duplicate signature, rate-limit counters & browser cookie
+	 * in ONE non-autoloaded option update instead of 10+ separate transient writes.
 	 */
 	private function record_fingerprint_for_order( $order_id, $order = null, $fallback_phone = '' ) {
 		$order_id = intval( $order_id );
@@ -1071,36 +1091,45 @@ class WCIPC_Protection {
 		$raw_ph   = ( $order instanceof WC_Order ) ? (string) $order->get_billing_phone() : (string) $fallback_phone;
 		$phone    = self::normalize_phone( $raw_ph );
 		$last10   = self::phone_last_10( $phone );
+		$now      = time();
+		$ledger   = self::get_ledger( true );
 
-		// 1. Phone Cooldown Transient.
-		$phone_mins = max( 0, intval( $settings['phone_cooldown_mins'] ?? 1440 ) );
-		if ( $phone_mins > 0 && strlen( $last10 ) >= 8 ) {
-			set_transient( 'wcipc_cd_ph_' . md5( $last10 ), 1, $phone_mins * MINUTE_IN_SECONDS );
+		// 1. Phone Cooldown entry.
+		if ( strlen( $last10 ) >= 8 ) {
+			$ledger['phones'][ $last10 ] = $now;
 		}
 
-		// 2. IP Cooldown Transient.
-		$ip_mins = max( 0, intval( $settings['ip_cooldown_mins'] ?? 5 ) );
-		if ( $ip_mins > 0 && '' !== $ip && '0.0.0.0' !== $ip ) {
-			set_transient( 'wcipc_cd_ip_' . md5( $ip ), 1, $ip_mins * MINUTE_IN_SECONDS );
+		// 2. IP Cooldown entry.
+		$ip_hash = ( '' !== $ip && '0.0.0.0' !== $ip ) ? md5( $ip ) : '';
+		if ( '' !== $ip_hash ) {
+			$ledger['ips'][ $ip_hash ] = $now;
 		}
 
 		// 3. Rate-Limit Counters.
 		if ( ! empty( $settings['rate_limit_enabled'] ) ) {
 			$window_secs = max( 60, intval( $settings['rate_limit_window_mins'] ?? 30 ) * MINUTE_IN_SECONDS );
 
-			if ( '' !== $ip && '0.0.0.0' !== $ip ) {
-				$ip_key = 'wcipc_rl_ip_' . md5( $ip );
-				set_transient( $ip_key, intval( get_transient( $ip_key ) ) + 1, $window_secs );
+			if ( '' !== $ip_hash ) {
+				$cur = $ledger['rl_ip'][ $ip_hash ] ?? null;
+				if ( is_array( $cur ) && intval( $cur['start'] ?? 0 ) >= ( $now - $window_secs ) ) {
+					$ledger['rl_ip'][ $ip_hash ]['cnt'] = intval( $cur['cnt'] ?? 0 ) + 1;
+				} else {
+					$ledger['rl_ip'][ $ip_hash ] = array( 'start' => $now, 'cnt' => 1 );
+				}
 			}
 
-			if ( '' !== $last10 ) {
-				$ph_key = 'wcipc_rl_ph_' . md5( $last10 );
-				set_transient( $ph_key, intval( get_transient( $ph_key ) ) + 1, $window_secs );
+			if ( strlen( $last10 ) >= 8 ) {
+				$cur_p = $ledger['rl_ph'][ $last10 ] ?? null;
+				if ( is_array( $cur_p ) && intval( $cur_p['start'] ?? 0 ) >= ( $now - $window_secs ) ) {
+					$ledger['rl_ph'][ $last10 ]['cnt'] = intval( $cur_p['cnt'] ?? 0 ) + 1;
+				} else {
+					$ledger['rl_ph'][ $last10 ] = array( 'start' => $now, 'cnt' => 1 );
+				}
 			}
 		}
 
-		// 4. Same-Product Duplicate Guard Transient.
-		if ( ! empty( $settings['duplicate_guard_enabled'] ) && '' !== $last10 ) {
+		// 4. Same-Product Duplicate Guard entry.
+		if ( ! empty( $settings['duplicate_guard_enabled'] ) && strlen( $last10 ) >= 8 ) {
 			$ids = array();
 			if ( $order instanceof WC_Order ) {
 				foreach ( $order->get_items() as $item ) {
@@ -1110,10 +1139,32 @@ class WCIPC_Protection {
 			sort( $ids, SORT_NUMERIC );
 			$sig = implode( ',', $ids );
 			if ( '' !== $sig ) {
-				$dup_window = max( 60, intval( $settings['duplicate_window_mins'] ?? 10 ) * MINUTE_IN_SECONDS );
-				set_transient( 'wcipc_dup_' . md5( $last10 . '|' . $sig ), 1, $dup_window );
+				$ledger['dups'][ md5( $last10 . '|' . $sig ) ] = $now;
 			}
 		}
+
+		// Bounded pruning so ledger stays small (< 15 KB) cleanly without scanning on every checkout.
+		if ( count( $ledger['phones'] ) > 450 ) {
+			$min_ph           = $now - ( 7 * DAY_IN_SECONDS );
+			$ledger['phones'] = array_slice( array_filter( $ledger['phones'], function ( $t ) use ( $min_ph ) { return $t >= $min_ph; } ), -400, 400, true );
+		}
+		if ( count( $ledger['ips'] ) > 450 ) {
+			$min_ip        = $now - DAY_IN_SECONDS;
+			$ledger['ips'] = array_slice( array_filter( $ledger['ips'], function ( $t ) use ( $min_ip ) { return $t >= $min_ip; } ), -400, 400, true );
+		}
+		if ( count( $ledger['dups'] ) > 300 ) {
+			$min_dup        = $now - ( 2 * HOUR_IN_SECONDS );
+			$ledger['dups'] = array_slice( array_filter( $ledger['dups'], function ( $t ) use ( $min_dup ) { return $t >= $min_dup; } ), -250, 250, true );
+		}
+		if ( count( $ledger['rl_ip'] ) > 300 ) {
+			$ledger['rl_ip'] = array_slice( $ledger['rl_ip'], -250, 250, true );
+		}
+		if ( count( $ledger['rl_ph'] ) > 300 ) {
+			$ledger['rl_ph'] = array_slice( $ledger['rl_ph'], -250, 250, true );
+		}
+
+		update_option( self::LEDGER_OPTION, $ledger, false );
+		self::$ledger_cache = $ledger;
 	}
 
 	public function record_order_created_cookie( $order ) {

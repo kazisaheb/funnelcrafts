@@ -32,20 +32,6 @@ class WCIPC_Pixel {
 	 */
 	private static $is_custom_thankyou = false;
 
-	/**
-	 * Deferred Purchase order IDs queued during `?wc-ajax=checkout` to avoid blocking order placement.
-	 *
-	 * @var array<int,bool>
-	 */
-	private static $deferred_purchase_orders = array();
-
-	/**
-	 * Whether the post-response shutdown dispatcher has been registered on this request.
-	 *
-	 * @var bool
-	 */
-	private static $shutdown_registered = false;
-
 	public function __construct( WCIPC_License $license ) {
 		$this->license = $license;
 
@@ -410,6 +396,19 @@ class WCIPC_Pixel {
 	 * instead of falling back to `Direct` when TikTok's in-app browser or redirects strip `document.referrer`.
 	 */
 	private function apply_tiktok_order_attribution( WC_Order $order, $save = false ) {
+		// Fast-path: skip extra order-meta lookups on non-TikTok checkouts when zero TikTok signals exist.
+		if (
+			empty( $_COOKIE[ self::TTCLID_COOKIE ] ) &&
+			empty( $_COOKIE['ttclid'] ) &&
+			empty( $_COOKIE[ self::TT_SOURCE_COOKIE ] ) &&
+			empty( $_POST['wcipc_ttclid'] ) &&
+			empty( $_POST['wc_order_attribution_utm_source'] ) &&
+			( empty( $_SERVER['HTTP_REFERER'] ) || false === stripos( (string) $_SERVER['HTTP_REFERER'], 'tiktok' ) ) &&
+			'' === (string) $order->get_meta( '_wcipc_tt_source', true )
+		) {
+			return false;
+		}
+
 		$info = $this->detect_tiktok_order_attribution( $order );
 		if ( ! $info['is_tiktok'] ) {
 			return false;
@@ -1190,60 +1189,21 @@ class WCIPC_Pixel {
 	}
 
 	/**
-	 * WP-Cron static callback: dispatch Purchase server events asynchronously if Thank You page was closed early.
-	 */
-	public static function run_cron_purchase_dispatch( $order_id ) {
-		if ( ! class_exists( 'WCIPC_License' ) ) {
-			return;
-		}
-		$instance = new self( WCIPC_License::instance() );
-		$order    = wc_get_order( intval( $order_id ) );
-		if ( $order instanceof WC_Order ) {
-			$instance->execute_purchase_server_dispatch( $order, null, null, null, null, true );
-		}
-	}
-
-	/**
-	 * Post-response shutdown dispatcher: flushes response on FPM/LiteSpeed so the customer redirects
-	 * in 0ms before executing outbound Meta CAPI & TikTok Events API HTTP requests.
-	 */
-	public function flush_and_dispatch_deferred_purchases() {
-		if ( empty( self::$deferred_purchase_orders ) ) {
-			return;
-		}
-
-		if ( function_exists( 'fastcgi_finish_request' ) ) {
-			@ignore_user_abort( true );
-			@fastcgi_finish_request();
-		} elseif ( function_exists( 'litespeed_finish_request' ) ) {
-			@ignore_user_abort( true );
-			@litespeed_finish_request();
-		} else {
-			// Wait for woocommerce_thankyou (on redirect) or scheduled +6s WP-Cron fallback on mod_php/CGI.
-			return;
-		}
-
-		$order_ids                      = array_keys( self::$deferred_purchase_orders );
-		self::$deferred_purchase_orders = array();
-
-		foreach ( $order_ids as $oid ) {
-			$order = wc_get_order( intval( $oid ) );
-			if ( $order instanceof WC_Order ) {
-				$this->execute_purchase_server_dispatch( $order, null, null, null, null, true );
-			}
-		}
-	}
-
-	/**
-	 * Guaranteed server-side Meta CAPI + TikTok Events API Purchase dispatch strictly on CONFIRMED orders.
+	 * Server-side Meta CAPI + TikTok Events API Purchase dispatch strictly on CONFIRMED orders.
+	 * Intentionally skips synchronous execution during `?wc-ajax=checkout` (and avoids blocking workers or writing cron options)
+	 * because WooCommerce immediately redirects to the Thank You page (`woocommerce_thankyou`), while webhook/admin status
+	 * transitions dispatch immediately via `woocommerce_order_status_*`.
 	 */
 	public function dispatch_purchase_server_events_on_confirmed_order( $order_id ) {
+		if ( self::is_checkout_submission_request() ) {
+			return;
+		}
+
 		$order = ( $order_id instanceof WC_Order ) ? $order_id : wc_get_order( intval( $order_id ) );
 		if ( ! self::is_confirmed_purchase_order( $order ) ) {
 			return;
 		}
 
-		$oid      = intval( $order->get_id() );
 		$offer_id = intval( $order->get_meta( '_wcipc_offer_id', true ) );
 		$meta_cfg = $this->resolve_active_pixel_config( $offer_id );
 		$tt_cfg   = $this->resolve_active_tiktok_config( $offer_id );
@@ -1255,20 +1215,7 @@ class WCIPC_Pixel {
 			return;
 		}
 
-		// Never stall checkout JSON response on third-party CAPI/TikTok TLS roundtrips.
-		if ( self::is_checkout_submission_request() && ! wp_doing_cron() ) {
-			self::$deferred_purchase_orders[ $oid ] = true;
-			if ( function_exists( 'wp_next_scheduled' ) && function_exists( 'wp_schedule_single_event' ) && ! wp_next_scheduled( 'wcipc_async_pixel_purchase', array( $oid ) ) ) {
-				wp_schedule_single_event( time() + 6, 'wcipc_async_pixel_purchase', array( $oid ) );
-			}
-			if ( ! self::$shutdown_registered ) {
-				self::$shutdown_registered = true;
-				register_shutdown_function( array( $this, 'flush_and_dispatch_deferred_purchases' ) );
-			}
-			return;
-		}
-
-		$this->execute_purchase_server_dispatch( $order, $meta_cfg, $tt_cfg, $need_meta, $need_tt );
+		$this->execute_purchase_server_dispatch( $order, $meta_cfg, $tt_cfg, $need_meta, $need_tt, false );
 	}
 
 	/**

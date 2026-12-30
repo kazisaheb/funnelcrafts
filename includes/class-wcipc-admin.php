@@ -202,7 +202,7 @@ class WCIPC_Admin {
 		$code_editor_settings = false;
 		$cur_view             = isset( $_GET['view'] ) ? sanitize_key( wp_unslash( $_GET['view'] ) ) : '';
 		$is_offer_editor_req  = ( '' === $cur_view && ( isset( $_GET['edit_offer'] ) || isset( $_GET['new_offer'] ) ) );
-		if ( ( in_array( $cur_view, array( 'custom_scripts', 'product_checkout' ), true ) || $is_offer_editor_req ) && function_exists( 'wp_enqueue_code_editor' ) ) {
+		if ( ( 'custom_scripts' === $cur_view || $is_offer_editor_req ) && function_exists( 'wp_enqueue_code_editor' ) ) {
 			$code_editor_settings = wp_enqueue_code_editor(
 				array(
 					'type'       => 'text/html',
@@ -287,7 +287,6 @@ class WCIPC_Admin {
 				'ajaxUrl'           => admin_url( 'admin-ajax.php' ),
 				'thumbNonce'        => wp_create_nonce( 'wcipc_prod_thumb_nonce' ),
 				'incNonce'          => wp_create_nonce( 'wcipc_incomplete_admin_nonce' ),
-				'spScriptsNonce'    => wp_create_nonce( 'wcipc_sp_product_scripts_nonce' ),
 				'testPixelNonce'    => wp_create_nonce( 'wcipc_test_pixel_nonce' ),
 				'placeholderImg'    => function_exists( 'wc_placeholder_img_src' ) ? wc_placeholder_img_src( 'thumbnail' ) : '',
 				'invalidJsonFile'   => __( 'Please select a valid FunnelCrafts .json funnel file.', 'funnelcrafts' ),
@@ -3670,178 +3669,6 @@ class WCIPC_Admin {
 											</div>
 										</div>
 									</div>
-								</div>
-
-								<?php
-								$can_edit_sp_cs         = WCIPC_Custom_Scripts::current_user_can_edit();
-								$configured_sp_products = WCIPC_Single_Product::get_configured_script_products();
-								$selected_sp_pid        = isset( $_GET['sp_script_prod'] ) ? WCIPC_Single_Product::resolve_canonical_product_id( intval( wp_unslash( $_GET['sp_script_prod'] ) ) ) : 0;
-								if ( $selected_sp_pid <= 0 && ! empty( $configured_sp_products ) ) {
-									$selected_sp_pid = intval( $configured_sp_products[0]['id'] );
-								}
-								$selected_sp_scripts = WCIPC_Single_Product::get_product_scripts_settings( $selected_sp_pid );
-								$selected_sp_post    = $selected_sp_pid > 0 ? get_post( $selected_sp_pid ) : null;
-								$selected_sp_title   = $selected_sp_post ? $selected_sp_post->post_title : '';
-								?>
-								<?php if ( ! $can_edit_sp_cs ) : ?>
-									<div class="wcipc-banner wcipc-banner--warn">
-										<div class="wcipc-banner-left">
-											<span>
-												<strong><?php esc_html_e( 'Read-Only Script Mode:', 'funnelcrafts' ); ?></strong>
-												<?php esc_html_e( 'For WordPress security, only site Administrators with unfiltered_html capability can edit or save custom HTML/CSS/JS code.', 'funnelcrafts' ); ?>
-											</span>
-										</div>
-									</div>
-								<?php endif; ?>
-
-								<!-- Card 6: Individual Product Before & After Checkout Content / Scripts -->
-								<div class="wcipc-settings-card" id="wcipc-sp-individual-scripts-card">
-									<div class="wcipc-settings-card-head">
-										<div>
-											<h3><?php esc_html_e( 'Individual Product Before & After Checkout Content', 'funnelcrafts' ); ?></h3>
-											<p><?php esc_html_e( 'Customize specific WooCommerce products independently by adding Before Checkout and After Checkout HTML, WordPress [shortcodes], CSS, or scripts. Only affects the selected product (for global sitewide scripts, use Header & Footer).', 'funnelcrafts' ); ?></p>
-										</div>
-									</div>
-									<div class="wcipc-settings-card-body">
-										<input type="hidden" id="wcipc_sp_script_product_id" name="wcipc_sp_script_product_id" value="<?php echo esc_attr( $selected_sp_pid ); ?>">
-
-										<div class="wcipc-form-grid" style="margin-bottom:16px;">
-											<div class="wcipc-field wcipc-field--full">
-												<label for="wcipc_sp_script_product_select"><?php esc_html_e( 'Select Product to Customize', 'funnelcrafts' ); ?></label>
-												<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-													<div style="flex:1 1 320px;min-width:240px;">
-														<select
-															id="wcipc_sp_script_product_select"
-															class="wc-product-search"
-															style="width:100%;"
-															data-placeholder="<?php esc_attr_e( 'Search for a WooCommerce product to customize…', 'funnelcrafts' ); ?>"
-															data-action="woocommerce_json_search_products"
-															data-allow_clear="true"
-														>
-															<?php if ( $selected_sp_pid > 0 && '' !== $selected_sp_title ) : ?>
-																<option value="<?php echo esc_attr( $selected_sp_pid ); ?>" selected="selected">
-																	<?php echo esc_html( $selected_sp_title . ' (#' . $selected_sp_pid . ')' ); ?>
-																</option>
-															<?php endif; ?>
-														</select>
-													</div>
-													<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-														<button type="button" id="wcipc-sp-save-prod-scripts-btn" class="wcipc-btn wcipc-btn--primary" <?php disabled( ! $can_edit_sp_cs || $selected_sp_pid <= 0 ); ?>>
-															<span><?php esc_html_e( 'Save Product Content', 'funnelcrafts' ); ?></span>
-														</button>
-														<button type="button" id="wcipc-sp-clear-prod-scripts-btn" class="wcipc-btn wcipc-btn--danger-ghost" style="<?php echo ( ! empty( $selected_sp_scripts['has_custom'] ) && $selected_sp_pid > 0 ) ? '' : 'display:none;'; ?>" <?php disabled( ! $can_edit_sp_cs ); ?>>
-															<span><?php esc_html_e( 'Clear Product Content', 'funnelcrafts' ); ?></span>
-														</button>
-													</div>
-												</div>
-											</div>
-										</div>
-
-										<div id="wcipc-sp-configured-wrap" style="margin-bottom:16px;<?php echo empty( $configured_sp_products ) ? 'display:none;' : ''; ?>">
-											<div style="font-size:12px;font-weight:700;color:#475569;margin-bottom:8px;text-transform:uppercase;letter-spacing:0.04em;">
-												<?php esc_html_e( 'Products with Custom Content', 'funnelcrafts' ); ?>
-											</div>
-											<div id="wcipc-sp-configured-list" style="display:flex;flex-wrap:wrap;gap:8px;">
-												<?php foreach ( $configured_sp_products as $cfg_p ) :
-													$is_cur_chip = ( intval( $cfg_p['id'] ) === $selected_sp_pid );
-													$chip_kb     = number_format_i18n( intval( $cfg_p['bytes'] ) / 1024, 1 );
-													?>
-													<button
-														type="button"
-														class="wcipc-btn wcipc-btn--sm <?php echo $is_cur_chip ? 'wcipc-btn--primary' : 'wcipc-btn--secondary'; ?> wcipc-sp-configured-chip"
-														data-product-id="<?php echo esc_attr( intval( $cfg_p['id'] ) ); ?>"
-													>
-														<span><?php echo esc_html( $cfg_p['title'] ); ?></span>
-														<span style="opacity:.78;font-size:11px;">#<?php echo esc_html( intval( $cfg_p['id'] ) ); ?> · <?php echo esc_html( $chip_kb ); ?> KB<?php echo empty( $cfg_p['enabled'] ) ? ' · ' . esc_html__( 'Paused', 'funnelcrafts' ) : ''; ?></span>
-													</button>
-												<?php endforeach; ?>
-											</div>
-										</div>
-
-										<div id="wcipc-sp-selected-prod-bar" style="display:<?php echo $selected_sp_pid > 0 ? 'flex' : 'none'; ?>;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 14px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;margin-bottom:14px;">
-											<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-												<span style="font-size:12px;font-weight:700;color:#64748b;"><?php esc_html_e( 'Editing Product:', 'funnelcrafts' ); ?></span>
-												<strong id="wcipc-sp-selected-prod-title" style="color:#0f172a;"><?php echo esc_html( $selected_sp_title ?: ( $selected_sp_pid > 0 ? '#' . $selected_sp_pid : '' ) ); ?></strong>
-												<code id="wcipc-sp-selected-prod-id-badge">#<?php echo esc_html( $selected_sp_pid ); ?></code>
-											</div>
-											<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-												<a id="wcipc-sp-selected-prod-edit" href="<?php echo esc_url( $selected_sp_pid > 0 ? admin_url( 'post.php?post=' . $selected_sp_pid . '&action=edit' ) : '#' ); ?>" target="_blank" class="wcipc-btn wcipc-btn--secondary wcipc-btn--sm"><?php esc_html_e( 'Edit Product ↗', 'funnelcrafts' ); ?></a>
-												<a id="wcipc-sp-selected-prod-view" href="<?php echo esc_url( $selected_sp_pid > 0 ? get_permalink( $selected_sp_pid ) : '#' ); ?>" target="_blank" class="wcipc-btn wcipc-btn--secondary wcipc-btn--sm"><?php esc_html_e( 'View Live ↗', 'funnelcrafts' ); ?></a>
-											</div>
-										</div>
-
-										<div id="wcipc-sp-no-prod-notice" style="<?php echo $selected_sp_pid > 0 ? 'display:none;' : ''; ?>padding:14px 16px;border-radius:10px;background:#f8fafc;border:1px dashed #cbd5e1;color:#475569;font-size:13px;">
-											<?php esc_html_e( 'Search and select any WooCommerce product above to add custom Before Checkout or After Checkout HTML, shortcodes, CSS, or scripts for that specific product.', 'funnelcrafts' ); ?>
-										</div>
-
-										<div id="wcipc-sp-prod-toggles" class="wcipc-toggles-grid" style="<?php echo $selected_sp_pid > 0 ? '' : 'display:none;'; ?>">
-											<label class="wcipc-toggle-tile">
-												<span>
-													<span class="wcipc-toggle-title"><?php esc_html_e( 'Enable Custom Content for This Product', 'funnelcrafts' ); ?></span>
-													<span class="wcipc-toggle-sub"><?php esc_html_e( 'Turn OFF to pause this product’s Before & After Checkout content temporarily without deleting your code.', 'funnelcrafts' ); ?></span>
-												</span>
-												<span class="wcipc-switch">
-													<input type="checkbox" id="wcipc_sp_scripts_enabled" name="wcipc_sp_scripts_enabled" value="1" <?php checked( ! empty( $selected_sp_scripts['scripts_enabled'] ) ); ?> <?php disabled( ! $can_edit_sp_cs ); ?>>
-													<span class="wcipc-switch-slider"></span>
-												</span>
-											</label>
-
-											<label class="wcipc-toggle-tile">
-												<span>
-													<span class="wcipc-toggle-title"><?php esc_html_e( 'Skip Custom Code for Logged-in Administrators', 'funnelcrafts' ); ?></span>
-													<span class="wcipc-toggle-sub"><?php esc_html_e( 'OFF by default so you can preview this product’s custom sections, CSS & scripts immediately.', 'funnelcrafts' ); ?></span>
-												</span>
-												<span class="wcipc-switch">
-													<input type="checkbox" id="wcipc_sp_scripts_exclude_admins" name="wcipc_sp_scripts_exclude_admins" value="1" <?php checked( ! empty( $selected_sp_scripts['scripts_exclude_admins'] ) ); ?> <?php disabled( ! $can_edit_sp_cs ); ?>>
-													<span class="wcipc-switch-slider"></span>
-												</span>
-											</label>
-										</div>
-									</div>
-								</div>
-
-								<div id="wcipc-sp-prod-editors-wrap" class="wcipc-stack" style="<?php echo $selected_sp_pid > 0 ? '' : 'display:none;'; ?>">
-								<?php
-								$this->render_collapsible_script_card(
-									array(
-										'id'          => 'wcipc_sp_before_checkout_code',
-										'name'        => 'wcipc_sp_before_checkout_code',
-										'value'       => (string) ( $selected_sp_scripts['before_checkout_code'] ?? '' ),
-										'title'       => __( 'Before Checkout Content — Top of Form', 'funnelcrafts' ),
-										'hook_badge'  => __( 'Selected Product · Above Checkout', 'funnelcrafts' ),
-										'description' => __( 'Renders directly above the Direct Checkout form for this specific product only. Add promotional banners, feature grids, HTML blocks, WordPress [shortcodes], scoped <style> CSS, or <script> tags.', 'funnelcrafts' ),
-										'filename'    => 'product-before-checkout.html',
-										'hook_pill'   => 'Before Checkout',
-										'status_hook' => 'product_before_checkout',
-										'lang_label'  => 'HTML / Shortcode / CSS / JS',
-										'max_kb'      => 200,
-										'snippets'    => array( 'style', 'script', 'section' ),
-										'placeholder' => "<!-- Example: Product-Specific Top-of-Form Banner, Slider Shortcode or CSS -->\n<div class=\"wcipc-product-highlight\">\n  <!-- Renders only on the selected product -->\n</div>",
-										'tip'         => __( 'Tip: Applies strictly to the selected product (both on its Product Page and Catalog Direct Checkout). Wrap styles in <style>...</style> and scripts in <script>...</script> when mixing tags with HTML or [shortcodes].', 'funnelcrafts' ),
-										'can_edit'    => $can_edit_sp_cs,
-									)
-								);
-
-								$this->render_collapsible_script_card(
-									array(
-										'id'          => 'wcipc_sp_after_checkout_code',
-										'name'        => 'wcipc_sp_after_checkout_code',
-										'value'       => (string) ( $selected_sp_scripts['after_checkout_code'] ?? '' ),
-										'title'       => __( 'After Checkout Content — Bottom of Form', 'funnelcrafts' ),
-										'hook_badge'  => __( 'Selected Product · Below Checkout', 'funnelcrafts' ),
-										'description' => __( 'Renders directly below the Direct Checkout form for this specific product only. Ideal for product-specific FAQs, trust badges, customer reviews, WordPress [shortcodes], CSS, or JS.', 'funnelcrafts' ),
-										'filename'    => 'product-after-checkout.html',
-										'hook_pill'   => 'After Checkout',
-										'status_hook' => 'product_after_checkout',
-										'lang_label'  => 'HTML / Shortcode / CSS / JS',
-										'max_kb'      => 200,
-										'snippets'    => array( 'style', 'script', 'section', 'noscript' ),
-										'placeholder' => "<!-- Example: Product-Specific Bottom-of-Form Reviews, FAQ or Trust Badges -->\n<section class=\"wcipc-product-faq\">\n  <!-- Renders only on the selected product -->\n</section>",
-										'tip'         => __( 'Tip: Applies strictly to the selected product. Switch products above or click any product pill to edit another product independently.', 'funnelcrafts' ),
-										'can_edit'    => $can_edit_sp_cs,
-									)
-								);
-								?>
 								</div>
 							</div>
 

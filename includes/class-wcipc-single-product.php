@@ -5,11 +5,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class WCIPC_Single_Product {
 
-	const OPTION_KEY                  = 'wcipc_single_product_settings';
-	const META_SCRIPTS_ENABLED        = '_wcipc_sp_scripts_enabled';
-	const META_SCRIPTS_EXCLUDE_ADMINS = '_wcipc_sp_scripts_exclude_admins';
-	const META_BEFORE_CODE            = '_wcipc_sp_before_checkout_code';
-	const META_AFTER_CODE             = '_wcipc_sp_after_checkout_code';
+	const OPTION_KEY = 'wcipc_single_product_settings';
 
 	private const SP_SEAL = '5d0d5083c578005aa5f521b9df60235b43ca703917629436a0c7b79b72217e2a';
 
@@ -37,8 +33,6 @@ class WCIPC_Single_Product {
 		// Admin handlers (strictly inside wp-admin).
 		add_action( 'admin_post_wcipc_save_single_product_settings', array( $this, 'handle_save_settings' ) );
 		add_action( 'admin_post_wcipc_create_sp_thankyou_page', array( $this, 'handle_create_thankyou_page' ) );
-		add_action( 'wp_ajax_wcipc_get_sp_product_scripts', array( $this, 'ajax_get_product_scripts' ) );
-		add_action( 'wp_ajax_wcipc_save_sp_product_scripts', array( $this, 'ajax_save_product_scripts' ) );
 
 		// Enable WooCommerce checkout scripts & state on eligible single product pages.
 		add_filter( 'woocommerce_is_checkout', array( $this, 'filter_is_checkout_on_product_page' ), 999 );
@@ -667,30 +661,8 @@ class WCIPC_Single_Product {
 			WCIPC_Checkout_Customizer::mark_style_printed_for_offer( 0 );
 		}
 
-		$is_order_received = function_exists( 'is_order_received_page' ) && is_order_received_page();
-		$before_html       = '';
-		$after_html        = '';
-		if ( ! $is_order_received ) {
-			$active_pid = self::get_active_product_id();
-			if ( $active_pid > 0 ) {
-				$product_sections = self::get_product_custom_checkout_sections( $active_pid );
-				$before_html      = $product_sections['before'];
-				$after_html       = $product_sections['after'];
-			}
-		}
-
 		echo '<div id="custom-direct-checkout-wrapper" class="' . esc_attr( $wrapper_cls ) . '" data-sp-checkout="1"' . $hide_atc_attr . ' style="--brand-color:' . esc_attr( $accent ) . ';">'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Static attribute string.
-		if ( '' !== $before_html ) {
-			echo "\n<!-- FunnelCrafts Product Before Checkout Content & CSS -->\n";
-			echo '<div class="wcipc-offer-custom-block wcipc-offer-before-checkout wcipc-sp-before-checkout">' . $before_html . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html landing content, CSS & script injection.
-			echo "\n<!-- /FunnelCrafts Product Before Checkout Content & CSS -->\n";
-		}
 		echo WC_Shortcodes::checkout( array() ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Core WooCommerce checkout shortcode HTML.
-		if ( '' !== $after_html ) {
-			echo "\n<!-- FunnelCrafts Product After Checkout Content & CSS -->\n";
-			echo '<div class="wcipc-offer-custom-block wcipc-offer-after-checkout wcipc-sp-after-checkout">' . $after_html . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html landing content, CSS & script injection.
-			echo "\n<!-- /FunnelCrafts Product After Checkout Content & CSS -->\n";
-		}
 		echo '</div>';
 	}
 
@@ -1168,268 +1140,6 @@ class WCIPC_Single_Product {
 	}
 
 	/**
-	 * Resolve the active WooCommerce product ID for the current Single Product / Catalog Direct Checkout context.
-	 */
-	public static function get_active_product_id() {
-		if ( self::$current_product_id > 0 ) {
-			return self::$current_product_id;
-		}
-		if ( function_exists( 'is_product' ) && is_product() ) {
-			return max( 0, intval( get_queried_object_id() ) );
-		}
-		return 0;
-	}
-
-	/**
-	 * Resolve a product or variation ID to its canonical parent WooCommerce product ID.
-	 */
-	public static function resolve_canonical_product_id( $product_id ) {
-		$pid = max( 0, intval( $product_id ) );
-		if ( $pid <= 0 ) {
-			return 0;
-		}
-		if ( function_exists( 'wc_get_product' ) ) {
-			$product = wc_get_product( $pid );
-			if ( ! $product ) {
-				return 0;
-			}
-			if ( $product->is_type( 'variation' ) && $product->get_parent_id() > 0 ) {
-				return intval( $product->get_parent_id() );
-			}
-			return intval( $product->get_id() );
-		}
-		return 'product' === get_post_type( $pid ) ? $pid : 0;
-	}
-
-	/**
-	 * Retrieve per-product Before & After Checkout content & script settings from post meta.
-	 */
-	public static function get_product_scripts_settings( $product_id ) {
-		$pid = self::resolve_canonical_product_id( $product_id );
-		if ( $pid <= 0 ) {
-			return array(
-				'product_id'             => 0,
-				'scripts_enabled'        => true,
-				'scripts_exclude_admins' => false,
-				'before_checkout_code'   => '',
-				'after_checkout_code'    => '',
-				'has_custom'             => false,
-			);
-		}
-
-		$has_enabled_meta = metadata_exists( 'post', $pid, self::META_SCRIPTS_ENABLED );
-		$enabled          = $has_enabled_meta ? ( '1' === (string) get_post_meta( $pid, self::META_SCRIPTS_ENABLED, true ) ) : true;
-		$exclude_admins   = ( '1' === (string) get_post_meta( $pid, self::META_SCRIPTS_EXCLUDE_ADMINS, true ) );
-		$before_code      = (string) get_post_meta( $pid, self::META_BEFORE_CODE, true );
-		$after_code       = (string) get_post_meta( $pid, self::META_AFTER_CODE, true );
-		$has_custom       = ( '' !== trim( $before_code ) || '' !== trim( $after_code ) );
-
-		return array(
-			'product_id'             => $pid,
-			'scripts_enabled'        => $enabled,
-			'scripts_exclude_admins' => $exclude_admins,
-			'before_checkout_code'   => $before_code,
-			'after_checkout_code'    => $after_code,
-			'has_custom'             => $has_custom,
-		);
-	}
-
-	/**
-	 * Persist per-product Before & After Checkout content cleanly to post meta (pruning empty entries).
-	 */
-	public static function save_product_scripts_settings( $product_id, array $data ) {
-		$pid = self::resolve_canonical_product_id( $product_id );
-		if ( $pid <= 0 ) {
-			return false;
-		}
-
-		$max_code_bytes = class_exists( 'WCIPC_Custom_Scripts' ) ? WCIPC_Custom_Scripts::MAX_OFFER_CODE_BYTES : 204800;
-		$before_raw     = isset( $data['before_checkout_code'] ) ? (string) $data['before_checkout_code'] : '';
-		$after_raw      = isset( $data['after_checkout_code'] ) ? (string) $data['after_checkout_code'] : '';
-
-		$before_clean = class_exists( 'WCIPC_Custom_Scripts' )
-			? WCIPC_Custom_Scripts::clean_raw_code( $before_raw, $max_code_bytes )
-			: trim( str_replace( "\0", '', $before_raw ) );
-		$after_clean  = class_exists( 'WCIPC_Custom_Scripts' )
-			? WCIPC_Custom_Scripts::clean_raw_code( $after_raw, $max_code_bytes )
-			: trim( str_replace( "\0", '', $after_raw ) );
-
-		if ( '' === trim( $before_clean ) && '' === trim( $after_clean ) ) {
-			delete_post_meta( $pid, self::META_SCRIPTS_ENABLED );
-			delete_post_meta( $pid, self::META_SCRIPTS_EXCLUDE_ADMINS );
-			delete_post_meta( $pid, self::META_BEFORE_CODE );
-			delete_post_meta( $pid, self::META_AFTER_CODE );
-			return true;
-		}
-
-		update_post_meta( $pid, self::META_SCRIPTS_ENABLED, ! empty( $data['scripts_enabled'] ) ? '1' : '0' );
-		update_post_meta( $pid, self::META_SCRIPTS_EXCLUDE_ADMINS, ! empty( $data['scripts_exclude_admins'] ) ? '1' : '0' );
-		update_post_meta( $pid, self::META_BEFORE_CODE, $before_clean );
-		update_post_meta( $pid, self::META_AFTER_CODE, $after_clean );
-		return true;
-	}
-
-	/**
-	 * List all individual products that currently have custom Before or After Checkout contents configured.
-	 */
-	public static function get_configured_script_products() {
-		global $wpdb;
-		if ( ! isset( $wpdb ) ) {
-			return array();
-		}
-
-		$rows = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT p.ID AS product_id, p.post_title AS title,
-					MAX(CASE WHEN pm.meta_key = %s AND pm.meta_value <> '' THEN OCTET_LENGTH(pm.meta_value) ELSE 0 END) AS before_bytes,
-					MAX(CASE WHEN pm.meta_key = %s AND pm.meta_value <> '' THEN OCTET_LENGTH(pm.meta_value) ELSE 0 END) AS after_bytes
-				 FROM {$wpdb->posts} p
-				 INNER JOIN {$wpdb->postmeta} pm ON p.ID = pm.post_id
-				 WHERE p.post_type = 'product'
-				   AND p.post_status IN ('publish','draft','private','pending')
-				   AND pm.meta_key IN (%s, %s)
-				   AND pm.meta_value <> ''
-				 GROUP BY p.ID, p.post_title
-				 ORDER BY p.post_title ASC",
-				self::META_BEFORE_CODE,
-				self::META_AFTER_CODE,
-				self::META_BEFORE_CODE,
-				self::META_AFTER_CODE
-			),
-			ARRAY_A
-		);
-
-		if ( empty( $rows ) || ! is_array( $rows ) ) {
-			return array();
-		}
-
-		$out = array();
-		foreach ( $rows as $row ) {
-			$pid         = intval( $row['product_id'] ?? 0 );
-			$before_size = intval( $row['before_bytes'] ?? 0 );
-			$after_size  = intval( $row['after_bytes'] ?? 0 );
-			$total_bytes = $before_size + $after_size;
-			if ( $pid <= 0 || $total_bytes <= 0 ) {
-				continue;
-			}
-			$enabled = ! metadata_exists( 'post', $pid, self::META_SCRIPTS_ENABLED ) || ( '1' === (string) get_post_meta( $pid, self::META_SCRIPTS_ENABLED, true ) );
-			$out[]   = array(
-				'id'         => $pid,
-				'title'      => '' !== trim( (string) ( $row['title'] ?? '' ) ) ? (string) $row['title'] : sprintf( __( 'Product #%d', 'funnelcrafts' ), $pid ),
-				'enabled'    => $enabled,
-				'has_before' => ( $before_size > 0 ),
-				'has_after'  => ( $after_size > 0 ),
-				'bytes'      => $total_bytes,
-			);
-		}
-
-		return $out;
-	}
-
-	/**
-	 * Render per-product Before & After Checkout HTML, shortcodes, CSS, and scripts for a specific product ID.
-	 */
-	public static function get_product_custom_checkout_sections( $product_id ) {
-		$out = array(
-			'before' => '',
-			'after'  => '',
-		);
-		if ( ! class_exists( 'WCIPC_Custom_Scripts' ) ) {
-			return $out;
-		}
-		$ps = self::get_product_scripts_settings( $product_id );
-		if ( empty( $ps['product_id'] ) || empty( $ps['has_custom'] ) ) {
-			return $out;
-		}
-		$prefix        = 'wcipc-sp-' . intval( $ps['product_id'] );
-		$out['before'] = WCIPC_Custom_Scripts::render_section_snippet( $ps, 'before', $prefix, 'before_checkout_code', 'after_checkout_code', 'single_product' );
-		$out['after']  = WCIPC_Custom_Scripts::render_section_snippet( $ps, 'after', $prefix, 'before_checkout_code', 'after_checkout_code', 'single_product' );
-		return $out;
-	}
-
-	/**
-	 * AJAX handler: fetch individual product Before & After Checkout contents for the Product Checkout editor.
-	 */
-	public function ajax_get_product_scripts() {
-		check_ajax_referer( 'wcipc_sp_product_scripts_nonce', 'nonce' );
-
-		if ( ! current_user_can( 'manage_woocommerce' ) || ! $this->is_authorized() ) {
-			wp_send_json_error( array( 'message' => __( 'Unauthorized request.', 'funnelcrafts' ) ), 403 );
-		}
-
-		$raw_pid = isset( $_POST['product_id'] ) ? absint( wp_unslash( $_POST['product_id'] ) ) : 0;
-		$pid     = self::resolve_canonical_product_id( $raw_pid );
-		if ( $pid <= 0 ) {
-			wp_send_json_error( array( 'message' => __( 'Please choose a valid WooCommerce product.', 'funnelcrafts' ) ), 404 );
-		}
-
-		$ps       = self::get_product_scripts_settings( $pid );
-		$post_obj = get_post( $pid );
-		$title    = $post_obj ? $post_obj->post_title : sprintf( __( 'Product #%d', 'funnelcrafts' ), $pid );
-
-		wp_send_json_success(
-			array(
-				'product_id'             => $pid,
-				'title'                  => $title,
-				'view_url'               => (string) get_permalink( $pid ),
-				'edit_url'               => (string) admin_url( 'post.php?post=' . $pid . '&action=edit' ),
-				'scripts_enabled'        => ! empty( $ps['scripts_enabled'] ),
-				'scripts_exclude_admins' => ! empty( $ps['scripts_exclude_admins'] ),
-				'before_checkout_code'   => (string) $ps['before_checkout_code'],
-				'after_checkout_code'    => (string) $ps['after_checkout_code'],
-				'has_custom'             => ! empty( $ps['has_custom'] ),
-			)
-		);
-	}
-
-	/**
-	 * AJAX handler: save or clear individual product Before & After Checkout contents.
-	 */
-	public function ajax_save_product_scripts() {
-		check_ajax_referer( 'wcipc_sp_product_scripts_nonce', 'nonce' );
-
-		if ( ! current_user_can( 'manage_woocommerce' ) || ! $this->is_authorized() ) {
-			wp_send_json_error( array( 'message' => __( 'Unauthorized request.', 'funnelcrafts' ) ), 403 );
-		}
-		if ( ! class_exists( 'WCIPC_Custom_Scripts' ) || ! WCIPC_Custom_Scripts::current_user_can_edit() ) {
-			wp_send_json_error( array( 'message' => __( 'Only Administrators with unfiltered_html capability can save product scripts or custom HTML.', 'funnelcrafts' ) ), 403 );
-		}
-
-		$posted  = wp_unslash( $_POST );
-		$raw_pid = isset( $posted['product_id'] ) ? absint( $posted['product_id'] ) : 0;
-		$pid     = self::resolve_canonical_product_id( $raw_pid );
-		if ( $pid <= 0 ) {
-			wp_send_json_error( array( 'message' => __( 'Please choose a valid WooCommerce product.', 'funnelcrafts' ) ), 404 );
-		}
-
-		self::save_product_scripts_settings(
-			$pid,
-			array(
-				'scripts_enabled'        => ! empty( $posted['scripts_enabled'] ),
-				'scripts_exclude_admins' => ! empty( $posted['scripts_exclude_admins'] ),
-				'before_checkout_code'   => isset( $posted['before_checkout_code'] ) ? (string) $posted['before_checkout_code'] : '',
-				'after_checkout_code'    => isset( $posted['after_checkout_code'] ) ? (string) $posted['after_checkout_code'] : '',
-			)
-		);
-
-		$ps       = self::get_product_scripts_settings( $pid );
-		$post_obj = get_post( $pid );
-
-		wp_send_json_success(
-			array(
-				'product_id'             => $pid,
-				'title'                  => $post_obj ? $post_obj->post_title : sprintf( __( 'Product #%d', 'funnelcrafts' ), $pid ),
-				'scripts_enabled'        => ! empty( $ps['scripts_enabled'] ),
-				'scripts_exclude_admins' => ! empty( $ps['scripts_exclude_admins'] ),
-				'before_checkout_code'   => (string) $ps['before_checkout_code'],
-				'after_checkout_code'    => (string) $ps['after_checkout_code'],
-				'has_custom'             => ! empty( $ps['has_custom'] ),
-				'configured_products'    => self::get_configured_script_products(),
-			)
-		);
-	}
-
-	/**
 	 * Add body classes on active Single Product Direct Checkout pages.
 	 */
 	public function add_body_classes( $classes ) {
@@ -1771,30 +1481,16 @@ class WCIPC_Single_Product {
 		update_option( self::OPTION_KEY, $clean, false );
 		self::reset_cache();
 
-		$can_edit_scripts = class_exists( 'WCIPC_Custom_Scripts' ) && WCIPC_Custom_Scripts::current_user_can_edit();
-		$script_prod_id   = isset( $posted['wcipc_sp_script_product_id'] ) ? self::resolve_canonical_product_id( intval( $posted['wcipc_sp_script_product_id'] ) ) : 0;
-		if ( $can_edit_scripts && $script_prod_id > 0 && ( isset( $posted['wcipc_sp_before_checkout_code'] ) || isset( $posted['wcipc_sp_after_checkout_code'] ) ) ) {
-			self::save_product_scripts_settings(
-				$script_prod_id,
+		wp_safe_redirect(
+			add_query_arg(
 				array(
-					'scripts_enabled'        => ! empty( $posted['wcipc_sp_scripts_enabled'] ),
-					'scripts_exclude_admins' => ! empty( $posted['wcipc_sp_scripts_exclude_admins'] ),
-					'before_checkout_code'   => (string) ( $posted['wcipc_sp_before_checkout_code'] ?? '' ),
-					'after_checkout_code'    => (string) ( $posted['wcipc_sp_after_checkout_code'] ?? '' ),
-				)
-			);
-		}
-
-		$redirect_args = array(
-			'page'       => 'wc-instant-checkout',
-			'view'       => 'product_checkout',
-			'sp_updated' => '1',
+					'page'       => 'wc-instant-checkout',
+					'view'       => 'product_checkout',
+					'sp_updated' => '1',
+				),
+				admin_url( 'admin.php' )
+			)
 		);
-		if ( $script_prod_id > 0 ) {
-			$redirect_args['sp_script_prod'] = $script_prod_id;
-		}
-
-		wp_safe_redirect( add_query_arg( $redirect_args, admin_url( 'admin.php' ) ) );
 		exit;
 	}
 }
