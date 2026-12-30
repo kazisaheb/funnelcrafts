@@ -6,7 +6,7 @@ Tested up to: 6.7
 Requires PHP: 7.4
 WC requires at least: 7.0
 WC tested up to: 9.6
-Stable tag: 1.3.1
+Stable tag: 1.3.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -46,6 +46,10 @@ All-in-one WooCommerce conversion funnel & visual slider studio: one-page instan
 3. Activate **FunnelCrafts** and open **FunnelCrafts** from the WordPress admin sidebar.
 
 == Changelog ==
+
+= 1.3.2 =
+* Fixed PHP Warning on Frontend: Moved wc_ajax_act and is_wc_ajax initialization before the navigation exclusion check in funnelcrafts.php so undefined variable warnings never occur.
+* Verified Plugin Integrity: Audited all core PHP modules and templates for variable initialization, callback bindings, and cross-file symbol safety while preserving all SwiftSlide mobile 1/2 settings, Thank You Blank Canvas mode (ON by default), fast checkout order processing, and updated metadata.
 
 = 1.3.1 =
 * Removed Product-Specific Script Injection: Removed all Product Checkout script/content injection controls and handlers, leaving Global Header & Footer Scripts / CSS and Per-Offer Funnel Scripts clean.

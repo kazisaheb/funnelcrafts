@@ -3,7 +3,7 @@
  * Plugin Name:       FunnelCrafts
  * Plugin URI:        https://funnelcrafts.netlify.app/
  * Description:       All-in-one WooCommerce conversion & visual studio: high-converting one-page instant checkout funnels, optional upsells, Single Product Direct Checkout, Catalog & Shop customizer, Incomplete Orders recovery, COD fraud protection, JSON funnel export/import, Meta & TikTok Pixel + CAPI, Elementor-editable Thank You pages, and the integrated Sliders Studio responsive carousel engine.
- * Version:           1.3.1
+ * Version:           1.3.2
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * WC requires at least: 7.0
@@ -51,20 +51,20 @@ if (
 }
 
 // FunnelCrafts unified constants.
-define( 'FUNNELCRAFTS_VERSION', '1.3.1' );
+define( 'FUNNELCRAFTS_VERSION', '1.3.2' );
 define( 'FUNNELCRAFTS_FILE', __FILE__ );
 define( 'FUNNELCRAFTS_PATH', plugin_dir_path( __FILE__ ) );
 define( 'FUNNELCRAFTS_URL', plugin_dir_url( __FILE__ ) );
 
 // Preserved internal constants for 100% backward compatibility across checkout & slider modules.
-define( 'WCIPC_VERSION', '1.3.1' );
+define( 'WCIPC_VERSION', '1.3.2' );
 define( 'WCIPC_DB_VERSION', '8.4.0' );
 define( 'WCIPC_PATH', FUNNELCRAFTS_PATH );
 define( 'WCIPC_URL', FUNNELCRAFTS_URL );
 define( 'WCIPC_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );
 define( 'WCIPC_PLUGIN_DIRNAME', dirname( WCIPC_PLUGIN_BASENAME ) );
 
-define( 'SWIFTSLIDE_VERSION', '1.3.1' );
+define( 'SWIFTSLIDE_VERSION', '1.3.2' );
 define( 'SWIFTSLIDE_PLUGIN_FILE', __FILE__ );
 define( 'SWIFTSLIDE_PLUGIN_DIR', FUNNELCRAFTS_PATH );
 define( 'SWIFTSLIDE_PLUGIN_URL', FUNNELCRAFTS_URL );
@@ -391,10 +391,14 @@ add_action(
 			return;
 		}
 
-		$is_cron  = defined( 'DOING_CRON' ) && DOING_CRON;
-		$is_rest  = defined( 'REST_REQUEST' ) && REST_REQUEST;
-		$is_ajax  = wp_doing_ajax();
-		$is_admin = is_admin();
+		$is_cron     = defined( 'DOING_CRON' ) && DOING_CRON;
+		$is_rest     = defined( 'REST_REQUEST' ) && REST_REQUEST;
+		$is_ajax     = wp_doing_ajax();
+		$is_admin    = is_admin();
+		$wc_ajax_act = ! empty( $_GET['wc-ajax'] ) ? sanitize_key( wp_unslash( $_GET['wc-ajax'] ) ) : '';
+		$is_wc_ajax  = ( '' !== $wc_ajax_act );
+		$ajax_act    = isset( $_REQUEST['action'] ) ? sanitize_key( wp_unslash( $_REQUEST['action'] ) ) : '';
+		$is_el_ajax  = ( $is_ajax && 0 === strpos( $ajax_act, 'elementor' ) );
 
 		if ( $is_cron ) {
 			return;
@@ -430,11 +434,6 @@ add_action(
 			},
 			20
 		);
-
-		$wc_ajax_act = ! empty( $_GET['wc-ajax'] ) ? sanitize_key( wp_unslash( $_GET['wc-ajax'] ) ) : '';
-		$is_wc_ajax  = ( '' !== $wc_ajax_act );
-		$ajax_act    = isset( $_REQUEST['action'] ) ? sanitize_key( wp_unslash( $_REQUEST['action'] ) ) : '';
-		$is_el_ajax  = ( $is_ajax && 0 === strpos( $ajax_act, 'elementor' ) );
 
 		$loaded_storefront = false;
 		if ( 'update_order_review' === $wc_ajax_act ) {

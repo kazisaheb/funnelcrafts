@@ -1,5 +1,9 @@
 # FunnelCrafts Changelog
 
+## 1.3.2
+- Fixed PHP Warning on Frontend: Moved wc_ajax_act and is_wc_ajax initialization before the navigation exclusion check in funnelcrafts.php so undefined variable warnings never occur.
+- Verified Plugin Integrity: Audited all core PHP modules and templates for variable initialization, callback bindings, and cross-file symbol safety while preserving all SwiftSlide mobile 1/2 settings, Thank You Blank Canvas mode (ON by default), fast checkout order processing, and updated metadata.
+
 ## 1.3.1
 - Removed Product-Specific Script Injection: Removed all Product Checkout script/content injection controls and handlers, leaving Global Header & Footer Scripts / CSS and Per-Offer Funnel Scripts clean.
 - Faster Checkout Order Placing Everywhere: Removed blocking/shutdown Meta CAPI and TikTok Events API waits and simultaneous AddPaymentInfo admin-ajax bursts on Place Order clicks, replaced per-order transient storms and unindexed order table scans with an O(1) rolling protection ledger (wcipc_prot_ledger), simplified Incomplete Orders cleanup to tight single-index queries, and memoized checkout field customization.
