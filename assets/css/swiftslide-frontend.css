@@ -1,0 +1,326 @@
+/* ==========================================================================
+   SwiftSlide Frontend Styles (v1.2.0)
+   Theme-Isolated, Full-Quality Rendering, Frame-Accurate Smooth Slider
+   ========================================================================== */
+
+.swiftslide-root {
+	--ss-desktop-cols: 3;
+	--ss-desktop-ratio: 16 / 9;
+	--ss-mobile-ratio: 4 / 5;
+	--ss-active-ratio: var(--ss-desktop-ratio);
+	--ss-desktop-gap: 16px;
+	--ss-radius: 12px;
+	--ss-fit: cover;
+	--ss-accent: #4f46e5;
+	--ss-max-width: 100%;
+
+	position: relative;
+	width: 100%;
+	max-width: var(--ss-max-width);
+	margin-left: auto;
+	margin-right: auto;
+	box-sizing: border-box;
+	user-select: none;
+	-webkit-user-select: none;
+	outline: none;
+}
+
+.swiftslide-root *,
+.swiftslide-root *::before,
+.swiftslide-root *::after {
+	box-sizing: border-box;
+}
+
+.swiftslide-root:focus-visible .swiftslide-viewport {
+	box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.35);
+	border-radius: var(--ss-radius);
+}
+
+/* Stage & Viewport — Layout/Paint isolated from surrounding theme/Elementor DOM */
+.swiftslide-stage {
+	position: relative;
+	width: 100%;
+	margin: 0 auto;
+}
+
+.swiftslide-viewport {
+	position: relative;
+	width: 100%;
+	overflow: hidden !important;
+	margin: 0 auto !important;
+	padding: 0 !important;
+	direction: ltr !important;
+	contain: layout style;
+	touch-action: pan-y;
+}
+
+.swiftslide-root.is-draggable .swiftslide-viewport {
+	cursor: grab;
+}
+
+.swiftslide-root.is-dragging .swiftslide-viewport {
+	cursor: grabbing;
+}
+
+/* Track — Driven directly by 60/120fps requestAnimationFrame engine; immune to theme CSS transitions */
+.swiftslide-root .swiftslide-track {
+	display: flex !important;
+	flex-direction: row !important;
+	flex-wrap: nowrap !important;
+	align-items: center !important;
+	direction: ltr !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	border: 0 !important;
+	transition: none !important;
+	animation: none !important;
+	backface-visibility: hidden;
+	-webkit-backface-visibility: hidden;
+}
+
+.swiftslide-root.is-animating .swiftslide-track,
+.swiftslide-root.is-dragging .swiftslide-track {
+	will-change: transform;
+}
+
+/* Center slides when total slides cannot scroll */
+.swiftslide-root.is-static .swiftslide-track {
+	justify-content: center !important;
+	transform: none !important;
+}
+
+/* Individual Slide — Always Center-Aligned & immune to theme spacing/transitions */
+.swiftslide-root .swiftslide-slide {
+	flex: 0 0 auto;
+	display: flex !important;
+	align-items: center !important;
+	justify-content: center !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	border: 0 !important;
+	min-width: 0 !important;
+	transition: none !important;
+	animation: none !important;
+	backface-visibility: hidden;
+	-webkit-backface-visibility: hidden;
+}
+
+/* Pre-JS SSR sizing fallback */
+.swiftslide-root:not(.is-initialized) .swiftslide-track {
+	gap: var(--ss-desktop-gap);
+}
+
+.swiftslide-root:not(.is-initialized) .swiftslide-slide {
+	flex: 0 0 calc((100% - (var(--ss-desktop-gap) * (var(--ss-desktop-cols) - 1))) / var(--ss-desktop-cols));
+	width: calc((100% - (var(--ss-desktop-gap) * (var(--ss-desktop-cols) - 1))) / var(--ss-desktop-cols));
+}
+
+/* Aspect-Ratio Image Container */
+.swiftslide-root .swiftslide-media {
+	position: relative;
+	width: 100%;
+	aspect-ratio: var(--ss-active-ratio);
+	border-radius: var(--ss-radius);
+	overflow: hidden;
+	background-color: transparent;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	margin: 0 auto;
+}
+
+.swiftslide-root .swiftslide-link {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	height: 100%;
+	text-decoration: none;
+	color: inherit;
+	-webkit-user-drag: none;
+}
+
+/* Lossless Full-Quality Image Rendering (protected from Elementor/theme img rules) */
+.swiftslide-root .swiftslide-img {
+	display: block !important;
+	width: 100% !important;
+	height: 100% !important;
+	max-width: 100% !important;
+	max-height: 100% !important;
+	object-fit: var(--ss-fit) !important;
+	object-position: center center !important;
+	image-rendering: -webkit-optimize-contrast;
+	image-rendering: high-quality;
+	margin: 0 auto !important;
+	padding: 0 !important;
+	border: 0 !important;
+	border-radius: 0 !important;
+	box-shadow: none !important;
+	filter: none !important;
+	transform: none !important;
+	transition: none !important;
+	pointer-events: none;
+	-webkit-user-drag: none;
+}
+
+/* Optional Centered Caption Overlay */
+.swiftslide-root .swiftslide-caption {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	padding: 28px 16px 12px;
+	background: linear-gradient(to top, rgba(15, 23, 42, 0.78) 0%, rgba(15, 23, 42, 0.32) 65%, transparent 100%);
+	color: #ffffff;
+	font-size: 14px;
+	line-height: 1.4;
+	font-weight: 500;
+	text-align: center;
+	pointer-events: none;
+}
+
+/* Navigation Arrows */
+.swiftslide-root .swiftslide-arrow {
+	position: absolute;
+	top: 50%;
+	transform: translateY(-50%);
+	z-index: 5;
+	width: 42px;
+	height: 42px;
+	border-radius: 999px;
+	border: 1px solid rgba(255, 255, 255, 0.25);
+	background: rgba(15, 23, 42, 0.62);
+	backdrop-filter: blur(8px);
+	-webkit-backdrop-filter: blur(8px);
+	color: #ffffff;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	padding: 0;
+	margin: 0;
+	box-shadow: 0 6px 18px rgba(15, 23, 42, 0.22);
+	transition: opacity 0.22s ease, transform 0.22s ease, background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.swiftslide-root .swiftslide-arrow svg {
+	width: 20px;
+	height: 20px;
+	display: block;
+}
+
+.swiftslide-root .swiftslide-prev {
+	left: 12px;
+}
+
+.swiftslide-root .swiftslide-next {
+	right: 12px;
+}
+
+.swiftslide-root .swiftslide-arrow:hover,
+.swiftslide-root.is-hover-left .swiftslide-prev,
+.swiftslide-root.is-hover-right .swiftslide-next {
+	background-color: var(--ss-accent);
+	border-color: transparent;
+	transform: translateY(-50%) scale(1.06);
+}
+
+.swiftslide-root .swiftslide-arrow:focus-visible {
+	outline: 2px solid var(--ss-accent);
+	outline-offset: 2px;
+}
+
+.swiftslide-root .swiftslide-arrow:disabled {
+	opacity: 0.28 !important;
+	cursor: not-allowed;
+	pointer-events: none;
+}
+
+/* Arrows Visibility Modes */
+.swiftslide-root.ss-arrows-hover .swiftslide-arrow {
+	opacity: 0;
+}
+
+.swiftslide-root.ss-arrows-hover:hover .swiftslide-arrow,
+.swiftslide-root.ss-arrows-hover:focus-within .swiftslide-arrow,
+.swiftslide-root.ss-arrows-hover.is-mobile .swiftslide-arrow {
+	opacity: 1;
+}
+
+.swiftslide-root.ss-arrows-none .swiftslide-arrow,
+.swiftslide-root.is-static .swiftslide-arrow {
+	display: none !important;
+}
+
+/* Pagination Dots */
+.swiftslide-root .swiftslide-dots {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 14px;
+	padding: 2px 0;
+}
+
+.swiftslide-root.is-static .swiftslide-dots {
+	display: none !important;
+}
+
+.swiftslide-root .swiftslide-dot {
+	width: 9px;
+	height: 9px;
+	padding: 0;
+	border: 0;
+	border-radius: 999px;
+	background: #cbd5e1;
+	cursor: pointer;
+	transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease, opacity 0.2s ease;
+}
+
+.swiftslide-root .swiftslide-dot:hover {
+	background: #94a3b8;
+}
+
+.swiftslide-root .swiftslide-dot.is-active {
+	width: 24px;
+	background: var(--ss-accent);
+}
+
+/* Mobile Class & SSR Fallback (Single Centered Image) */
+.swiftslide-root.is-mobile {
+	--ss-active-ratio: var(--ss-mobile-ratio);
+}
+
+.swiftslide-root.is-mobile .swiftslide-arrow {
+	width: 36px;
+	height: 36px;
+}
+
+.swiftslide-root.is-mobile .swiftslide-arrow svg {
+	width: 18px;
+	height: 18px;
+}
+
+.swiftslide-root.is-mobile .swiftslide-prev {
+	left: 8px;
+}
+
+.swiftslide-root.is-mobile .swiftslide-next {
+	right: 8px;
+}
+
+@media (max-width: 768px) {
+	.swiftslide-root:not(.is-desktop) {
+		--ss-active-ratio: var(--ss-mobile-ratio);
+	}
+
+	.swiftslide-root:not(.is-initialized):not(.is-desktop) .swiftslide-track {
+		gap: 0;
+	}
+
+	.swiftslide-root:not(.is-initialized):not(.is-desktop) .swiftslide-slide {
+		flex: 0 0 100%;
+		width: 100%;
+	}
+}

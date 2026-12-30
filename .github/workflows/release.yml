@@ -1,0 +1,167 @@
+name: Publish New Version
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "New version number (e.g. 1.2.1)"
+        required: true
+        type: string
+      notes:
+        description: "What changed in this update? (optional)"
+        required: false
+        default: "Bug fixes and stability improvements."
+        type: string
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  publish-plugin-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check if manual release already has funnelcrafts.zip
+        if: github.event_name == 'release'
+        id: check_asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.event.release.tag_name }}"
+          HAS_ZIP=$(gh release view "$TAG" -R "${{ github.repository }}" --json assets --jq '[.assets[].name] | any(. == "funnelcrafts.zip")')
+          echo "has_zip=$HAS_ZIP" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository
+        if: github.event_name == 'workflow_dispatch' || steps.check_asset.outputs.has_zip != 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Bump version and update changelog (workflow_dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        id: bump
+        env:
+          RAW_VERSION: ${{ inputs.version }}
+          RAW_NOTES: ${{ inputs.notes }}
+        run: |
+          python3 - <<'PY'
+          import os, re, pathlib
+
+          raw_ver = os.environ["RAW_VERSION"].strip().lstrip("vV")
+          if not re.match(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$", raw_ver):
+              raise SystemExit(f"Invalid version format: {raw_ver}. Expected format like 1.2.1")
+
+          notes = (os.environ.get("RAW_NOTES") or "").strip() or "Bug fixes and stability improvements."
+          note_lines = [line.strip().lstrip("-* ").strip() for line in notes.splitlines() if line.strip()]
+          if not note_lines:
+              note_lines = ["Bug fixes and stability improvements."]
+
+          # 1. Update funnelcrafts.php
+          php_path = pathlib.Path("funnelcrafts.php")
+          php = php_path.read_text(encoding="utf-8")
+          php, n1 = re.subn(r"(?m)^(\s*\*\s*Version:\s*).*$", rf"\g<1>{raw_ver}", php, count=1)
+          php, n2 = re.subn(r"(define\(\s*'FUNNELCRAFTS_VERSION'\s*,\s*')[^']+('\s*\)\s*;)", rf"\g<1>{raw_ver}\g<2>", php, count=1)
+          php, n3 = re.subn(r"(define\(\s*'WCIPC_VERSION'\s*,\s*')[^']+('\s*\)\s*;)", rf"\g<1>{raw_ver}\g<2>", php, count=1)
+          php, n4 = re.subn(r"(define\(\s*'SWIFTSLIDE_VERSION'\s*,\s*')[^']+('\s*\)\s*;)", rf"\g<1>{raw_ver}\g<2>", php, count=1)
+          if min(n1, n2, n3, n4) < 1:
+              raise SystemExit("Failed to update one or more version strings in funnelcrafts.php")
+          php_path.write_text(php, encoding="utf-8")
+
+          # 2. Update readme.txt
+          readme_path = pathlib.Path("readme.txt")
+          readme = readme_path.read_text(encoding="utf-8").replace("\r\n", "\n")
+          readme, r1 = re.subn(r"(?m)^(Stable tag:\s*).*$", rf"\g<1>{raw_ver}", readme, count=1)
+          if r1 < 1:
+              raise SystemExit("Failed to update Stable tag in readme.txt")
+          if not re.search(rf"(?m)^=\s*{re.escape(raw_ver)}\s*=", readme):
+              bullet_block = "\n".join(f"* {line}" for line in note_lines)
+              entry = f"== Changelog ==\n\n= {raw_ver} =\n{bullet_block}"
+              readme = readme.replace("== Changelog ==", entry, 1)
+          readme_path.write_text(readme, encoding="utf-8")
+
+          # 3. Update CHANGELOG.md
+          cl_path = pathlib.Path("CHANGELOG.md")
+          cl = cl_path.read_text(encoding="utf-8").replace("\r\n", "\n") if cl_path.exists() else "# FunnelCrafts Changelog\n"
+          if not re.search(rf"(?m)^##\s*\[?{re.escape(raw_ver)}\]?", cl):
+              bullet_block = "\n".join(f"- {line}" for line in note_lines)
+              if "# FunnelCrafts Changelog" in cl:
+                  cl = cl.replace("# FunnelCrafts Changelog", f"# FunnelCrafts Changelog\n\n## {raw_ver}\n{bullet_block}", 1)
+              else:
+                  cl = f"# FunnelCrafts Changelog\n\n## {raw_ver}\n{bullet_block}\n\n" + cl
+          cl_path.write_text(cl, encoding="utf-8")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"version={raw_ver}\n")
+              fh.write(f"tag=v{raw_ver}\n")
+          PY
+
+      - name: Commit version bump to main
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add funnelcrafts.php readme.txt CHANGELOG.md
+          if ! git diff --cached --quiet; then
+            git commit -m "release: ${{ steps.bump.outputs.tag }}"
+            git push origin HEAD:main
+          fi
+
+      - name: Determine release tag and version
+        if: github.event_name == 'workflow_dispatch' || steps.check_asset.outputs.has_zip != 'true'
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "tag=${{ steps.bump.outputs.tag }}" >> "$GITHUB_OUTPUT"
+            echo "version=${{ steps.bump.outputs.version }}" >> "$GITHUB_OUTPUT"
+          else
+            TAG="${{ github.event.release.tag_name }}"
+            VER="${TAG#v}"
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+            echo "version=$VER" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build clean funnelcrafts.zip
+        if: github.event_name == 'workflow_dispatch' || steps.check_asset.outputs.has_zip != 'true'
+        run: |
+          rm -rf /tmp/fc-stage funnelcrafts.zip
+          mkdir -p /tmp/fc-stage/funnelcrafts
+          rsync -a \
+            --exclude='/.git/' \
+            --exclude='/.github/' \
+            --exclude='/.gitignore' \
+            --exclude='/.gitattributes' \
+            --exclude='/README.md' \
+            --exclude='/HOW-TO-RELEASE.md' \
+            --exclude='*.zip' \
+            --exclude='/*.bat' \
+            --exclude='/*.ps1' \
+            --exclude='.DS_Store' \
+            --exclude='Thumbs.db' \
+            ./ /tmp/fc-stage/funnelcrafts/
+          (cd /tmp/fc-stage && zip -rq "$GITHUB_WORKSPACE/funnelcrafts.zip" funnelcrafts)
+          ls -lh "$GITHUB_WORKSPACE/funnelcrafts.zip"
+
+      - name: Create or update GitHub Release with funnelcrafts.zip
+        if: github.event_name == 'workflow_dispatch' || steps.check_asset.outputs.has_zip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RAW_NOTES: ${{ inputs.notes }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          VER="${{ steps.meta.outputs.version }}"
+          if [ "${{ github.event_name }}" = "release" ]; then
+            gh release upload "$TAG" funnelcrafts.zip -R "${{ github.repository }}" --clobber
+          else
+            NOTES="${RAW_NOTES:-Bug fixes and stability improvements.}"
+            if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+              gh release upload "$TAG" funnelcrafts.zip -R "${{ github.repository }}" --clobber
+            else
+              RELEASE_BODY=$(printf "## FunnelCrafts %s\n\n%s" "$TAG" "$NOTES")
+              gh release create "$TAG" funnelcrafts.zip \
+                -R "${{ github.repository }}" \
+                --target main \
+                --title "FunnelCrafts $TAG" \
+                --notes "$RELEASE_BODY"
+            fi
+          fi

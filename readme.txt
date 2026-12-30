@@ -1,0 +1,62 @@
+=== FunnelCrafts ===
+Contributors: funnelcrafts
+Tags: woocommerce, one page checkout, sales funnel, upsell, slider, carousel, elementor, meta pixel, tiktok pixel, cod protection
+Requires at least: 6.0
+Tested up to: 6.7
+Requires PHP: 7.4
+WC requires at least: 7.0
+WC tested up to: 9.6
+Stable tag: 1.2.0
+License: GPLv2 or later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
+
+All-in-one WooCommerce conversion funnel & visual slider studio: one-page instant checkouts, upsells, direct product checkout, incomplete order recovery, fraud shield, Meta & TikTok Pixel/CAPI, Elementor Thank You pages, and Sliders Studio.
+
+== Description ==
+
+**FunnelCrafts** unites high-converting WooCommerce checkout funnels and a frame-accurate responsive JavaScript slider engine into a single cohesive WordPress plugin.
+
+= Conversion Funnel Engine =
+* Unlimited saved Offer Funnels with dedicated Elementor landing pages & Thank You pages
+* Optional one-click Upsells, custom billing/order fields, custom titles, and CTA styling
+* Single Product Direct Checkout and Catalog & Shop customizer
+* Incomplete Orders recovery studio with live phone/field capture
+* COD Bot & Fraud Shield (rate limiting, phone/IP/cookie fingerprinting, Bangladesh phone validation)
+* Meta Pixel + Conversions API (CAPI) & TikTok Pixel + Events API (global and per-funnel)
+* Custom Header & Footer Scripts / CSS injector with CodeMirror IDE
+* Portable JSON Funnel Export & Import (fully compatible with legacy WocomPilot & FunnelCraft JSON exports)
+
+= Sliders Studio (Integrated Responsive Carousel Engine) =
+* Frame-accurate smooth right-to-left transitions with full-quality image rendering
+* Independent Desktop & Mobile speed, slide count, and aspect-ratio controls (1 slide strictly enforced on mobile)
+* Live Interactive Visual Studio preview with instant Desktop/Mobile viewport toggle
+* Drag-and-drop slide ordering, caption overlays, click URLs, and touch/mouse/hover interaction
+* Works both with WooCommerce funnels and standalone (no WooCommerce required for sliders)
+
+= Shortcodes & Elementor Widgets =
+* `[funnelcrafts_checkout id="X"]` (legacy `[custom_product_checkout id="X"]` supported)
+* `[funnelcrafts_thankyou]` (legacy `[wcipc_thankyou]` supported)
+* `[funnelcrafts_slider id="X"]` (legacy `[swiftslide id="X"]` supported)
+* Native Elementor widgets grouped under the **FunnelCrafts** category: *FunnelCrafts Offer Checkout*, *FunnelCrafts Thank You*, and *FunnelCrafts Slider*
+
+== Installation ==
+
+1. Deactivate any standalone copies of WocomPilot or SwiftSlide first (your existing offers, settings, and sliders are automatically preserved).
+2. Upload `funnelcrafts.zip` via **Plugins → Add New → Upload Plugin**.
+3. Activate **FunnelCrafts** and open **FunnelCrafts** from the WordPress admin sidebar.
+
+== Changelog ==
+
+= 1.2.0 =
+* Individual Slider Export & Import: Export any specific slider as a portable `funnelcrafts-slider-v1` `.json` file directly from the Sliders Studio Directory card, the Live Visual Slider Editor header, or the WP Table row actions.
+* Chunked AJAX Slider Import Modal: Drag-and-drop any slider `.json` export on another FunnelCrafts store with instant pre-import preview (slide count + Desktop/Mobile ratio & column specs), optional custom name override, publish/draft toggle, and timeout-proof batched Media Library image sideloading.
+
+= 1.1.0 =
+* Unified Licensing: Sliders Studio (admin dashboard, CPT editor, duplication, shortcodes, and Elementor widget) is now fully governed under the main FunnelCrafts Pro Ed25519 license.
+* Automatic Funnel-Bundled Slider Export & Import: Exporting any Offer Funnel now automatically detects every FunnelCrafts/SwiftSlide slider used in its Landing Page, Thank You Page, Elementor widgets, shortcodes, or custom checkout code and exports all slider settings, slide metadata, and full-quality images.
+* Zero-Manual-Step Import: Importing a FunnelCrafts JSON automatically sideloads all slider images into the destination Media Library in chunked batches, recreates each slider with exact settings, and remaps every Elementor widget `slider_id` and shortcode `[funnelcrafts_slider]` / `[swiftslide]` ID.
+
+= 1.0.0 =
+* Initial unified FunnelCrafts release combining the full WooCommerce Instant Checkout Funnel Engine and the SwiftSlide Responsive Slider Studio.
+* Added unified Royal Indigo & Slate admin UI/UX, integrated Sliders Studio Directory with KPI bar and instant search, Quick Sliders copy widget inside the Offer Editor, branded shortcode aliases, and native Elementor FunnelCrafts Slider widget.
+* Preserved 100% backward compatibility with all existing offers, sliders, database options, shortcodes, Elementor widgets, and Ed25519 license seals.
