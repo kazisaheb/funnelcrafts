@@ -4881,6 +4881,238 @@ jQuery(function ($) {
 				}
 			});
 		});
+
+		// Individual Product Before & After Checkout Content switcher & instant AJAX saver (Product Checkout)
+		if ($('#wcipc-sp-individual-scripts-card').length) {
+			var $spProdHidden = $('#wcipc_sp_script_product_id');
+			var $spProdSelect = $('#wcipc_sp_script_product_select');
+			var $spSaveBtn = $('#wcipc-sp-save-prod-scripts-btn');
+			var $spClearBtn = $('#wcipc-sp-clear-prod-scripts-btn');
+			var spLoadedId = parseInt($spProdHidden.val(), 10) || 0;
+			var spAjaxBusy = false;
+
+			function setSpEditorContent(fieldId, codeVal) {
+				var val = String(codeVal || '');
+				var $ta = $('#' + fieldId);
+				if ($ta.length) {
+					$ta.val(val);
+				}
+				if (csEditors[fieldId]) {
+					var cm = csEditors[fieldId];
+					clearIdeSearchMarks(fieldId);
+					cm.setValue(val);
+					try { cm.save(); } catch (e) {}
+					setTimeout(function () {
+						try {
+							cm.refresh();
+							refreshFoldGutter(cm);
+							refreshIdeMinimap(cm);
+							syncFoldButtonState(cm);
+						} catch (e) {}
+					}, 30);
+				}
+				updateIdeStatusbar(fieldId);
+			}
+
+			function renderConfiguredProductChips(list, activeId) {
+				var $wrap = $('#wcipc-sp-configured-wrap');
+				var $list = $('#wcipc-sp-configured-list');
+				if (!list || !list.length) {
+					$list.empty();
+					$wrap.hide();
+					return;
+				}
+				var html = list.map(function (item) {
+					var pid = parseInt(item.id, 10) || 0;
+					var cls = (pid === activeId) ? 'wcipc-btn--primary' : 'wcipc-btn--secondary';
+					var kb = ((parseInt(item.bytes, 10) || 0) / 1024).toFixed(1);
+					var pausedTxt = item.enabled ? '' : ' · Paused';
+					return (
+						'<button type="button" class="wcipc-btn wcipc-btn--sm ' + cls + ' wcipc-sp-configured-chip" data-product-id="' + pid + '">' +
+							'<span>' + escapeHtml(item.title || ('Product #' + pid)) + '</span>' +
+							'<span style="opacity:.78;font-size:11px;">#' + pid + ' · ' + escapeHtml(kb) + ' KB' + escapeHtml(pausedTxt) + '</span>' +
+						'</button>'
+					);
+				}).join('');
+				$list.html(html);
+				$wrap.show();
+			}
+
+			function syncSpChipActiveState(activeId) {
+				$('.wcipc-sp-configured-chip').each(function () {
+					var pid = parseInt($(this).attr('data-product-id'), 10) || 0;
+					$(this)
+						.toggleClass('wcipc-btn--primary', pid === activeId)
+						.toggleClass('wcipc-btn--secondary', pid !== activeId);
+				});
+			}
+
+			function applyLoadedProductPayload(data) {
+				var pid = parseInt(data.product_id, 10) || 0;
+				var wasDirty = isFormDirty;
+				spLoadedId = pid;
+				$spProdHidden.val(pid > 0 ? pid : 0);
+
+				if (pid > 0) {
+					var optLabel = (data.title || ('Product #' + pid)) + ' (#' + pid + ')';
+					if ($spProdSelect.find('option[value="' + pid + '"]').length === 0) {
+						$spProdSelect.append(new Option(optLabel, String(pid), true, true));
+					} else {
+						$spProdSelect.val(String(pid));
+					}
+					$spProdSelect.trigger('change.select2');
+
+					$('#wcipc-sp-selected-prod-title').text(data.title || ('Product #' + pid));
+					$('#wcipc-sp-selected-prod-id-badge').text('#' + pid);
+					$('#wcipc-sp-selected-prod-edit').attr('href', data.edit_url || '#');
+					$('#wcipc-sp-selected-prod-view').attr('href', data.view_url || '#');
+					$('#wcipc-sp-selected-prod-bar').css('display', 'flex');
+					$('#wcipc-sp-no-prod-notice').hide();
+					$('#wcipc-sp-prod-toggles').show();
+					$('#wcipc-sp-prod-editors-wrap').show();
+
+					$('#wcipc_sp_scripts_enabled').prop('checked', !!data.scripts_enabled);
+					$('#wcipc_sp_scripts_exclude_admins').prop('checked', !!data.scripts_exclude_admins);
+					setSpEditorContent('wcipc_sp_before_checkout_code', data.before_checkout_code || '');
+					setSpEditorContent('wcipc_sp_after_checkout_code', data.after_checkout_code || '');
+
+					$spSaveBtn.prop('disabled', false);
+					$spClearBtn.toggle(!!data.has_custom);
+					syncSpChipActiveState(pid);
+				} else {
+					$('#wcipc-sp-selected-prod-bar').hide();
+					$('#wcipc-sp-prod-toggles').hide();
+					$('#wcipc-sp-prod-editors-wrap').hide();
+					$('#wcipc-sp-no-prod-notice').show();
+					setSpEditorContent('wcipc_sp_before_checkout_code', '');
+					setSpEditorContent('wcipc_sp_after_checkout_code', '');
+					$spSaveBtn.prop('disabled', true);
+					$spClearBtn.hide();
+					syncSpChipActiveState(0);
+				}
+
+				if (!wasDirty) {
+					isFormDirty = false;
+					$('.wcipc-dirty-pill').removeClass('is-dirty');
+				}
+			}
+
+			function loadSpProductScripts(pid) {
+				pid = parseInt(pid, 10) || 0;
+				if (pid <= 0) {
+					applyLoadedProductPayload({ product_id: 0 });
+					return;
+				}
+				if (spAjaxBusy) return;
+				spAjaxBusy = true;
+				$spSaveBtn.prop('disabled', true);
+
+				$.ajax({
+					url: i18n.ajaxUrl,
+					type: 'POST',
+					dataType: 'json',
+					data: {
+						action: 'wcipc_get_sp_product_scripts',
+						nonce: i18n.spScriptsNonce || '',
+						product_id: pid
+					}
+				}).done(function (res) {
+					if (res && res.success && res.data) {
+						applyLoadedProductPayload(res.data);
+					} else {
+						showToast((res && res.data && res.data.message) ? res.data.message : 'Unable to load product content.');
+					}
+				}).fail(function () {
+					showToast('Failed to load product content.');
+				}).always(function () {
+					spAjaxBusy = false;
+					$spSaveBtn.prop('disabled', !(parseInt($spProdHidden.val(), 10) > 0));
+				});
+			}
+
+			function saveCurrentSpProductScripts(clearAll) {
+				var pid = parseInt($spProdHidden.val(), 10) || 0;
+				if (pid <= 0 || spAjaxBusy) return;
+
+				syncCodeMirrorEditors();
+				var beforeCode = clearAll ? '' : getIdeValue('wcipc_sp_before_checkout_code');
+				var afterCode = clearAll ? '' : getIdeValue('wcipc_sp_after_checkout_code');
+
+				spAjaxBusy = true;
+				$spSaveBtn.prop('disabled', true);
+				$spClearBtn.prop('disabled', true);
+
+				$.ajax({
+					url: i18n.ajaxUrl,
+					type: 'POST',
+					dataType: 'json',
+					data: {
+						action: 'wcipc_save_sp_product_scripts',
+						nonce: i18n.spScriptsNonce || '',
+						product_id: pid,
+						scripts_enabled: clearAll ? 1 : ($('#wcipc_sp_scripts_enabled').is(':checked') ? 1 : 0),
+						scripts_exclude_admins: clearAll ? 0 : ($('#wcipc_sp_scripts_exclude_admins').is(':checked') ? 1 : 0),
+						before_checkout_code: beforeCode,
+						after_checkout_code: afterCode
+					}
+				}).done(function (res) {
+					if (res && res.success && res.data) {
+						if (clearAll) {
+							setSpEditorContent('wcipc_sp_before_checkout_code', '');
+							setSpEditorContent('wcipc_sp_after_checkout_code', '');
+							$('#wcipc_sp_scripts_enabled').prop('checked', true);
+							$('#wcipc_sp_scripts_exclude_admins').prop('checked', false);
+						}
+						renderConfiguredProductChips(res.data.configured_products || [], pid);
+						$spClearBtn.toggle(!!res.data.has_custom);
+						isFormDirty = false;
+						$('.wcipc-dirty-pill').removeClass('is-dirty');
+						showToast(clearAll ? 'Cleared custom content for this product.' : 'Saved custom content for ' + (res.data.title || ('Product #' + pid)) + '.');
+					} else {
+						showToast((res && res.data && res.data.message) ? res.data.message : 'Unable to save product content.');
+					}
+				}).fail(function () {
+					showToast('Failed to save product content.');
+				}).always(function () {
+					spAjaxBusy = false;
+					$spSaveBtn.prop('disabled', false);
+					$spClearBtn.prop('disabled', false);
+				});
+			}
+
+			$spProdSelect.on('change', function () {
+				var picked = parseInt($(this).val(), 10) || 0;
+				if (picked !== spLoadedId) {
+					loadSpProductScripts(picked);
+				}
+			});
+
+			$(document).on('click', '.wcipc-sp-configured-chip', function () {
+				var pid = parseInt($(this).attr('data-product-id'), 10) || 0;
+				if (pid > 0 && pid !== spLoadedId) {
+					loadSpProductScripts(pid);
+				}
+			});
+
+			$spSaveBtn.on('click', function () {
+				saveCurrentSpProductScripts(false);
+			});
+
+			$spClearBtn.on('click', function () {
+				var prodTitle = $('#wcipc-sp-selected-prod-title').text() || ('#' + (parseInt($spProdHidden.val(), 10) || 0));
+				openModal({
+					tone: 'danger',
+					title: 'Clear Custom Product Content?',
+					desc: 'This will remove both Before Checkout and After Checkout custom HTML/CSS/scripts saved for "' + prodTitle + '". Global Product Checkout settings will not be affected.',
+					cancelText: i18n.cancel || 'Cancel',
+					confirmText: 'Yes, Clear Product Content',
+					confirmClass: 'wcipc-btn--danger',
+					onConfirm: function () {
+						saveCurrentSpProductScripts(true);
+					}
+				});
+			});
+		}
 	}
 
 	initSortableTables();

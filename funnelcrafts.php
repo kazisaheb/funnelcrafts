@@ -1,15 +1,15 @@
 <?php
 /**
  * Plugin Name:       FunnelCrafts
- * Plugin URI:        https://funnelcrafts.io/
+ * Plugin URI:        https://funnelcrafts.netlify.app/
  * Description:       All-in-one WooCommerce conversion & visual studio: high-converting one-page instant checkout funnels, optional upsells, Single Product Direct Checkout, Catalog & Shop customizer, Incomplete Orders recovery, COD fraud protection, JSON funnel export/import, Meta & TikTok Pixel + CAPI, Elementor-editable Thank You pages, and the integrated Sliders Studio responsive carousel engine.
- * Version:           1.2.0
+ * Version:           1.3.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * WC requires at least: 7.0
  * WC tested up to:   9.6
- * Author:            FunnelCrafts Studio
- * Author URI:        https://funnelcrafts.io/
+ * Author:            Kazi Bella
+ * Author URI:        https://wa.me/8801820701947?text=I%20need%20FunnelCrafts%20Pro%20support%20or%20license%20key.
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain:       funnelcrafts
@@ -51,20 +51,20 @@ if (
 }
 
 // FunnelCrafts unified constants.
-define( 'FUNNELCRAFTS_VERSION', '1.2.0' );
+define( 'FUNNELCRAFTS_VERSION', '1.3.0' );
 define( 'FUNNELCRAFTS_FILE', __FILE__ );
 define( 'FUNNELCRAFTS_PATH', plugin_dir_path( __FILE__ ) );
 define( 'FUNNELCRAFTS_URL', plugin_dir_url( __FILE__ ) );
 
 // Preserved internal constants for 100% backward compatibility across checkout & slider modules.
-define( 'WCIPC_VERSION', '1.2.0' );
+define( 'WCIPC_VERSION', '1.3.0' );
 define( 'WCIPC_DB_VERSION', '8.4.0' );
 define( 'WCIPC_PATH', FUNNELCRAFTS_PATH );
 define( 'WCIPC_URL', FUNNELCRAFTS_URL );
 define( 'WCIPC_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );
 define( 'WCIPC_PLUGIN_DIRNAME', dirname( WCIPC_PLUGIN_BASENAME ) );
 
-define( 'SWIFTSLIDE_VERSION', '1.2.0' );
+define( 'SWIFTSLIDE_VERSION', '1.3.0' );
 define( 'SWIFTSLIDE_PLUGIN_FILE', __FILE__ );
 define( 'SWIFTSLIDE_PLUGIN_DIR', FUNNELCRAFTS_PATH );
 define( 'SWIFTSLIDE_PLUGIN_URL', FUNNELCRAFTS_URL );
@@ -396,6 +396,9 @@ add_action(
 		$is_ajax  = wp_doing_ajax();
 		$is_admin = is_admin();
 
+		// Asynchronous Pixel Purchase dispatcher (also available during WP-Cron backup events).
+		add_action( 'wcipc_async_pixel_purchase', array( 'WCIPC_Pixel', 'run_cron_purchase_dispatch' ), 10, 1 );
+
 		if ( $is_cron ) {
 			return;
 		}
@@ -472,6 +475,7 @@ add_action(
 				new WCIPC_Exporter( $license );
 				new WCIPC_Admin( $license );
 			} elseif ( 0 === strpos( $ajax_act, 'wcipc_' ) ) {
+				new WCIPC_Single_Product( $license );
 				new WCIPC_Incomplete_Orders( $license );
 				new WCIPC_Pixel( $license );
 				new WCIPC_Exporter( $license );

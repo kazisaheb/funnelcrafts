@@ -1,6 +1,20 @@
 /* ==========================================================================
    FunnelCrafts — Mobile-Responsive Custom Thank You Page
    ========================================================================== */
+body.wcipc-canvas-page.wcipc-ty-canvas-page {
+	background: #f8fafc;
+	margin: 0;
+	min-height: 100vh;
+}
+
+.wcipc-ty-canvas-container {
+	width: 100%;
+	max-width: 820px;
+	margin: 0 auto;
+	padding: clamp(16px, 4vw, 44px) 12px;
+	box-sizing: border-box;
+}
+
 .wcipc-ty-wrap {
 	--ty-brand: #16a34a;
 	max-width: 720px;

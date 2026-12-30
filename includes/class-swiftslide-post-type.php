@@ -138,11 +138,13 @@ class SwiftSlide_Post_Type {
 						)
 					)
 					. '</div>';
+				$m_cols = max( 1, min( 2, (int) ( $s['mobile_slides_to_show'] ?? 1 ) ) );
 				echo '<div><strong>' . esc_html__( 'Mobile:', 'funnelcrafts' ) . '</strong> '
 					. esc_html(
 						sprintf(
-							/* translators: 1: ratio, 2: speed in ms */
-							__( '1 slide · %1$s · %2$dms', 'funnelcrafts' ),
+							/* translators: 1: slide count, 2: ratio, 3: speed in ms */
+							_n( '%1$d slide · %2$s · %3$dms', '%1$d slides · %2$s · %3$dms', $m_cols, 'funnelcrafts' ),
+							$m_cols,
 							$m_ratio,
 							(int) $s['mobile_speed']
 						)

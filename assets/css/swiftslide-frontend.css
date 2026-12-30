@@ -5,10 +5,12 @@
 
 .swiftslide-root {
 	--ss-desktop-cols: 3;
+	--ss-mobile-cols: 1;
 	--ss-desktop-ratio: 16 / 9;
 	--ss-mobile-ratio: 4 / 5;
 	--ss-active-ratio: var(--ss-desktop-ratio);
 	--ss-desktop-gap: 16px;
+	--ss-mobile-gap: 0px;
 	--ss-radius: 12px;
 	--ss-fit: cover;
 	--ss-accent: #4f46e5;
@@ -316,11 +318,11 @@
 	}
 
 	.swiftslide-root:not(.is-initialized):not(.is-desktop) .swiftslide-track {
-		gap: 0;
+		gap: var(--ss-mobile-gap, 0px);
 	}
 
 	.swiftslide-root:not(.is-initialized):not(.is-desktop) .swiftslide-slide {
-		flex: 0 0 100%;
-		width: 100%;
+		flex: 0 0 calc((100% - (var(--ss-mobile-gap, 0px) * (var(--ss-mobile-cols, 1) - 1))) / var(--ss-mobile-cols, 1));
+		width: calc((100% - (var(--ss-mobile-gap, 0px) * (var(--ss-mobile-cols, 1) - 1))) / var(--ss-mobile-cols, 1));
 	}
 }

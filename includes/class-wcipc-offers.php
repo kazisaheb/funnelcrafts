@@ -385,6 +385,7 @@ class WCIPC_Offers {
 			'checkout_form'     => $default_cf,
 			// Independent Per-Offer Custom Thank You Page (Tab 5).
 			'thankyou_enabled'  => true,
+			'thankyou_canvas'   => true,
 			'thankyou_page_id'  => 0,
 			'thankyou_title'    => 'ধন্যবাদ! আপনার অর্ডার কনফার্ম হয়েছে',
 			'thankyou_subtitle' => 'Thank you! Your order has been received.',
@@ -453,6 +454,7 @@ class WCIPC_Offers {
 		if ( ! is_array( $merged['upsell_items'] ) ) {
 			$merged['upsell_items'] = array();
 		}
+		$merged['thankyou_canvas']        = ! empty( $merged['thankyou_canvas'] );
 		$merged['landing_canvas']         = ! empty( $merged['landing_canvas'] );
 		$merged['checkout_max_width']     = self::sanitize_checkout_max_width( $merged['checkout_max_width'] ?? '960' );
 		$merged['checkout_form_id']       = self::sanitize_checkout_form_id( $merged['checkout_form_id'] ?? '' );
@@ -681,6 +683,9 @@ class WCIPC_Offers {
 			'offer_page_id'      => $offer_page_id,
 			'checkout_form'      => $checkout_form,
 			'thankyou_enabled'  => ! empty( $data['thankyou_enabled'] ),
+			'thankyou_canvas'   => array_key_exists( 'thankyou_canvas', $data )
+				? ! empty( $data['thankyou_canvas'] )
+				: ( isset( $offers[ $id ]['thankyou_canvas'] ) ? ! empty( $offers[ $id ]['thankyou_canvas'] ) : true ),
 			'thankyou_page_id'  => isset( $data['thankyou_page_id'] ) ? max( 0, intval( $data['thankyou_page_id'] ) ) : 0,
 			'thankyou_title'    => isset( $data['thankyou_title'] ) ? sanitize_text_field( $data['thankyou_title'] ) : '',
 			'thankyou_subtitle' => isset( $data['thankyou_subtitle'] ) ? sanitize_text_field( $data['thankyou_subtitle'] ) : '',

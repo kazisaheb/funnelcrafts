@@ -203,7 +203,7 @@ class SwiftSlide_Admin {
 					'removeSlide'     => __( 'Remove slide', 'funnelcrafts' ),
 					'dragToReorder'   => __( 'Drag to reorder', 'funnelcrafts' ),
 					'desktopSummary'  => __( 'Desktop Preview', 'funnelcrafts' ),
-					'mobileSummary'   => __( 'Mobile Preview (1 slide)', 'funnelcrafts' ),
+					'mobileSummary'   => __( 'Mobile Preview', 'funnelcrafts' ),
 					'saving'          => __( 'Saving…', 'funnelcrafts' ),
 				),
 			)
@@ -495,12 +495,41 @@ class SwiftSlide_Admin {
 
 							<!-- TAB 2: MOBILE SETTINGS -->
 							<div class="ss-tab-panel" data-tab-panel="mobile">
-								<div class="ss-info-banner">
-									<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
-									<div>
-										<strong><?php esc_html_e( 'Mobile View: 1 Single Image (Locked)', 'funnelcrafts' ); ?></strong>
-										<span><?php esc_html_e( 'Mobile devices always display one centered image at a time for crisp readability and effortless touch swiping.', 'funnelcrafts' ); ?></span>
+								<?php
+								$mobile_cols = max( 1, min( 2, (int) ( $settings['mobile_slides_to_show'] ?? 1 ) ) );
+								$mobile_gap  = isset( $settings['mobile_gap'] ) ? (int) $settings['mobile_gap'] : 10;
+								?>
+								<div class="ss-field">
+									<div class="ss-field-head">
+										<label><?php esc_html_e( 'Images Displayed at Once (Mobile)', 'funnelcrafts' ); ?></label>
+										<span class="ss-value-pill" data-display-for="mobile_slides_to_show"><?php echo esc_html( $mobile_cols ); ?></span>
 									</div>
+									<div class="ss-count-selector" role="radiogroup">
+										<?php for ( $m = 1; $m <= 2; $m++ ) : ?>
+											<label class="ss-count-option <?php echo $mobile_cols === $m ? 'is-selected' : ''; ?>">
+												<input
+													type="radio"
+													name="swiftslide_settings[mobile_slides_to_show]"
+													value="<?php echo esc_attr( $m ); ?>"
+													data-setting="mobile_slides_to_show"
+													<?php checked( $mobile_cols, $m ); ?>
+												/>
+												<span><?php echo esc_html( $m ); ?></span>
+											</label>
+										<?php endfor; ?>
+									</div>
+									<p class="ss-help"><?php esc_html_e( 'Choose 1 or 2 images visible simultaneously on mobile screens.', 'funnelcrafts' ); ?></p>
+								</div>
+
+								<div class="ss-field" id="ss-mobile-gap-field" style="<?php echo ( 2 === $mobile_cols ) ? '' : 'display:none;'; ?>">
+									<div class="ss-field-head">
+										<label for="ss-mobile-gap"><?php esc_html_e( 'Mobile Slide Spacing (Gap)', 'funnelcrafts' ); ?></label>
+										<span class="ss-value-pill"><span data-display-for="mobile_gap"><?php echo esc_html( $mobile_gap ); ?></span> px</span>
+									</div>
+									<div class="ss-range-row">
+										<input type="range" id="ss-mobile-gap" min="0" max="32" step="2" name="swiftslide_settings[mobile_gap]" data-setting="mobile_gap" value="<?php echo esc_attr( $mobile_gap ); ?>" />
+									</div>
+									<p class="ss-help"><?php esc_html_e( 'Spacing in pixels between the 2 side-by-side images on mobile.', 'funnelcrafts' ); ?></p>
 								</div>
 
 								<div class="ss-field">
@@ -562,7 +591,7 @@ class SwiftSlide_Admin {
 									<div class="ss-range-row">
 										<input type="range" id="ss-mobile-breakpoint" min="480" max="1024" step="8" name="swiftslide_settings[mobile_breakpoint]" data-setting="mobile_breakpoint" value="<?php echo esc_attr( (int) $settings['mobile_breakpoint'] ); ?>" />
 									</div>
-									<p class="ss-help"><?php esc_html_e( 'Screens at or below this width switch automatically to mobile single-image mode.', 'funnelcrafts' ); ?></p>
+									<p class="ss-help"><?php esc_html_e( 'Screens at or below this width switch automatically to mobile settings.', 'funnelcrafts' ); ?></p>
 								</div>
 							</div>
 

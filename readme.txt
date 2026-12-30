@@ -6,7 +6,7 @@ Tested up to: 6.7
 Requires PHP: 7.4
 WC requires at least: 7.0
 WC tested up to: 9.6
-Stable tag: 1.2.0
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -28,7 +28,7 @@ All-in-one WooCommerce conversion funnel & visual slider studio: one-page instan
 
 = Sliders Studio (Integrated Responsive Carousel Engine) =
 * Frame-accurate smooth right-to-left transitions with full-quality image rendering
-* Independent Desktop & Mobile speed, slide count, and aspect-ratio controls (1 slide strictly enforced on mobile)
+* Independent Desktop (1–6 slides) & Mobile (1 or 2 slides) speed, spacing, and aspect-ratio controls
 * Live Interactive Visual Studio preview with instant Desktop/Mobile viewport toggle
 * Drag-and-drop slide ordering, caption overlays, click URLs, and touch/mouse/hover interaction
 * Works both with WooCommerce funnels and standalone (no WooCommerce required for sliders)
@@ -46,6 +46,13 @@ All-in-one WooCommerce conversion funnel & visual slider studio: one-page instan
 3. Activate **FunnelCrafts** and open **FunnelCrafts** from the WordPress admin sidebar.
 
 == Changelog ==
+
+= 1.3.0 =
+* Individual Product Content Under Product Checkout: Replaced global Product Checkout header/footer script injection with an Individual Product Before & After Checkout Content editor (post meta storage per product, AJAX switcher & live saver), and removed redundant Catalog header/footer script injection in favor of global Header & Footer Scripts / CSS.
+* SwiftSlide Mobile 1 or 2 Images: Unlocked mobile slide count so users can select 1 or 2 images on mobile (with configurable mobile slide spacing when showing 2 images) across Sliders Studio, live preview, frontend JS, CSS SSR fallback, directory cards, and WP table view.
+* Thank You Page Blank Canvas Mode (ON by Default): Added Independent Blank Canvas Mode toggle for both Offer Funnel and Product/Catalog Thank You pages (enabled by default) across Classic & Block/FSE themes.
+* Faster Order Placing Performance: Eliminated blocking external Meta CAPI / TikTok Events API HTTP waits during ?wc-ajax=checkout (deferred to post-response FPM/LiteSpeed shutdown flush, Thank You page, and WP-Cron fallback), replaced unindexed RIGHT(REPLACE(...)) full-table SQL scans with indexed IN (...) lookups in Protection & Incomplete Orders, skipped duplicate pre-checkout calculate_totals() calls, and added an early-return in country locale customization.
+* Plugin Metadata & Maintenance: Updated Plugin URI to https://funnelcrafts.netlify.app/, Author to Kazi Bella, Author URI to WhatsApp support link, and synced uninstall cleanup.
 
 = 1.2.0 =
 * Individual Slider Export & Import: Export any specific slider as a portable `funnelcrafts-slider-v1` `.json` file directly from the Sliders Studio Directory card, the Live Visual Slider Editor header, or the WP Table row actions.

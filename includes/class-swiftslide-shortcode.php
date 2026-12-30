@@ -165,15 +165,19 @@ class SwiftSlide_Shortcode {
 			$settings['mobile_custom_ratio_h']
 		);
 
+		$mobile_cols = max( 1, min( 2, (int) ( $settings['mobile_slides_to_show'] ?? 1 ) ) );
+		$mobile_gap  = isset( $settings['mobile_gap'] ) ? (int) $settings['mobile_gap'] : 10;
+
 		$js_config = array(
 			'desktopSlidesToShow'    => (int) $settings['desktop_slides_to_show'],
-			'mobileSlidesToShow'     => 1, // Strictly enforced single slide on mobile.
+			'mobileSlidesToShow'     => $mobile_cols,
 			'mobileBreakpoint'       => (int) $settings['mobile_breakpoint'],
 			'desktopSpeed'           => (int) $settings['desktop_speed'],
 			'mobileSpeed'            => (int) $settings['mobile_speed'],
 			'desktopTransitionSpeed' => (int) $settings['desktop_transition_speed'],
 			'mobileTransitionSpeed'  => (int) $settings['mobile_transition_speed'],
 			'desktopGap'             => (int) $settings['desktop_gap'],
+			'mobileGap'              => $mobile_gap,
 			'desktopRatio'           => $desktop_ratio_css,
 			'mobileRatio'            => $mobile_ratio_css,
 			'autoplay'               => (bool) $settings['autoplay'],
@@ -188,11 +192,13 @@ class SwiftSlide_Shortcode {
 		);
 
 		$inline_vars = sprintf(
-			'--ss-desktop-cols:%d;--ss-desktop-ratio:%s;--ss-mobile-ratio:%s;--ss-desktop-gap:%dpx;--ss-radius:%dpx;--ss-fit:%s;--ss-accent:%s;%s',
+			'--ss-desktop-cols:%d;--ss-mobile-cols:%d;--ss-desktop-ratio:%s;--ss-mobile-ratio:%s;--ss-desktop-gap:%dpx;--ss-mobile-gap:%dpx;--ss-radius:%dpx;--ss-fit:%s;--ss-accent:%s;%s',
 			(int) $settings['desktop_slides_to_show'],
+			$mobile_cols,
 			esc_attr( $desktop_ratio_css ),
 			esc_attr( $mobile_ratio_css ),
 			(int) $settings['desktop_gap'],
+			( 1 === $mobile_cols ) ? 0 : $mobile_gap,
 			(int) $settings['border_radius'],
 			esc_attr( $settings['image_fit'] ),
 			esc_attr( $settings['accent_color'] ),

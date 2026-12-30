@@ -1494,6 +1494,14 @@ class WCIPC_Checkout_Customizer {
 			}
 		}
 
+		if ( empty( $overrides ) ) {
+			$this->locale_cache = array(
+				'offer_id' => $offer_id,
+				'locales'  => $locales,
+			);
+			return $locales;
+		}
+
 		foreach ( $locales as $country_code => &$rules ) {
 			foreach ( $overrides as $short_key => $rule ) {
 				$rules[ $short_key ] = isset( $rules[ $short_key ] ) && is_array( $rules[ $short_key ] )

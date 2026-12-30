@@ -1,5 +1,12 @@
 # FunnelCrafts Changelog
 
+## 1.3.0
+- Individual Product Content Under Product Checkout: Replaced global Product Checkout header/footer script injection with an Individual Product Before & After Checkout Content editor (post meta storage per product, AJAX switcher & live saver), and removed redundant Catalog header/footer script injection in favor of global Header & Footer Scripts / CSS.
+- SwiftSlide Mobile 1 or 2 Images: Unlocked mobile slide count so users can select 1 or 2 images on mobile (with configurable mobile slide spacing when showing 2 images) across Sliders Studio, live preview, frontend JS, CSS SSR fallback, directory cards, and WP table view.
+- Thank You Page Blank Canvas Mode (ON by Default): Added Independent Blank Canvas Mode toggle for both Offer Funnel and Product/Catalog Thank You pages (enabled by default) across Classic & Block/FSE themes.
+- Faster Order Placing Performance: Eliminated blocking external Meta CAPI / TikTok Events API HTTP waits during ?wc-ajax=checkout (deferred to post-response FPM/LiteSpeed shutdown flush, Thank You page, and WP-Cron fallback), replaced unindexed RIGHT(REPLACE(...)) full-table SQL scans with indexed IN (...) lookups in Protection & Incomplete Orders, skipped duplicate pre-checkout calculate_totals() calls, and added an early-return in country locale customization.
+- Plugin Metadata & Maintenance: Updated Plugin URI to https://funnelcrafts.netlify.app/, Author to Kazi Bella, Author URI to WhatsApp support link, and synced uninstall cleanup.
+
 ## 1.2.0
 - **Individual Slider JSON Export:** Export any specific slider (including title, Desktop & Mobile settings, slide order, captions, click URLs, and full-quality original image references) from the Sliders Studio Directory card, Live Slider Editor top bar, or WordPress Table row actions.
 - **Individual Slider Chunked AJAX Import:** Added a drag-and-drop **Import Slider** modal inside Sliders Studio with live pre-import JSON inspection, optional custom slider title, image sideloading toggle, publish/draft toggle, 3-step live progress bar, and synchronous non-JS fallback.

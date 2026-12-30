@@ -351,6 +351,76 @@ class WCIPC_Frontend {
 	}
 
 	/**
+	 * Resolve whether Blank Canvas Mode should be applied for the current Thank You request or assigned Thank You page.
+	 * Enabled by default unless explicitly turned OFF on the matching Offer Funnel or Single Product settings.
+	 *
+	 * @return array|null Context array `{ order, offer, is_order_received }` when Thank You Canvas is active, or null.
+	 */
+	public static function get_thankyou_canvas_state() {
+		$is_order_received = function_exists( 'is_order_received_page' ) && is_order_received_page();
+		$order             = null;
+
+		if ( class_exists( 'WCIPC_Pixel' ) ) {
+			$order = WCIPC_Pixel::get_thankyou_order();
+		}
+		if ( ! ( $order instanceof WC_Order ) && class_exists( 'WCIPC_Thankyou' ) ) {
+			$order = WCIPC_Thankyou::resolve_verified_order_from_request();
+		}
+
+		if ( $order instanceof WC_Order && class_exists( 'WCIPC_Thankyou' ) ) {
+			$ty_offer = WCIPC_Thankyou::get_offer_for_order( $order );
+			if ( $ty_offer && ! empty( $ty_offer['thankyou_enabled'] ) ) {
+				$ty_canvas = ! array_key_exists( 'thankyou_canvas', $ty_offer ) || ! empty( $ty_offer['thankyou_canvas'] );
+				if ( $ty_canvas ) {
+					return array(
+						'order'             => $order,
+						'offer'             => $ty_offer,
+						'is_order_received' => $is_order_received,
+					);
+				}
+			}
+			return null;
+		}
+
+		if ( $is_order_received ) {
+			return null;
+		}
+
+		$post_id = intval( get_queried_object_id() );
+		if ( $post_id > 0 && is_singular( 'page' ) ) {
+			if ( class_exists( 'WCIPC_Offers' ) ) {
+				foreach ( WCIPC_Offers::get_all() as $offer ) {
+					if ( intval( $offer['thankyou_page_id'] ?? 0 ) === $post_id && ! empty( $offer['thankyou_enabled'] ) ) {
+						$ty_canvas = ! array_key_exists( 'thankyou_canvas', $offer ) || ! empty( $offer['thankyou_canvas'] );
+						if ( $ty_canvas ) {
+							return array(
+								'order'             => null,
+								'offer'             => $offer,
+								'is_order_received' => false,
+							);
+						}
+					}
+				}
+			}
+			if ( class_exists( 'WCIPC_Single_Product' ) ) {
+				$sp = WCIPC_Single_Product::get_settings();
+				if ( intval( $sp['thankyou_page_id'] ?? 0 ) === $post_id && ! empty( $sp['thankyou_enabled'] ) ) {
+					$ty_canvas = ! array_key_exists( 'thankyou_canvas', $sp ) || ! empty( $sp['thankyou_canvas'] );
+					if ( $ty_canvas ) {
+						return array(
+							'order'             => null,
+							'offer'             => WCIPC_Single_Product::get_thankyou_offer_config(),
+							'is_order_received' => false,
+						);
+					}
+				}
+			}
+		}
+
+		return null;
+	}
+
+	/**
 	 * Determine whether the current page should render inside FunnelCrafts's independent blank canvas.
 	 */
 	private function should_use_canvas_template() {
@@ -358,9 +428,6 @@ class WCIPC_Frontend {
 			return false;
 		}
 		if ( ! $this->is_authorized_build() ) {
-			return false;
-		}
-		if ( function_exists( 'is_order_received_page' ) && is_order_received_page() ) {
 			return false;
 		}
 
@@ -381,6 +448,16 @@ class WCIPC_Frontend {
 		$post_id = intval( get_queried_object_id() );
 		if ( $post_id <= 0 ) {
 			return false;
+		}
+
+		// Thank You Page (Built-in order-received OR Custom WordPress / Elementor Thank You Page): Independent Blank Canvas Mode.
+		$is_order_received = function_exists( 'is_order_received_page' ) && is_order_received_page();
+		$ty_canvas_state   = self::get_thankyou_canvas_state();
+		if ( $is_order_received ) {
+			return ( null !== $ty_canvas_state );
+		}
+		if ( null !== $ty_canvas_state ) {
+			return true;
 		}
 
 		// Product Page Direct Checkout: Independent Blank Canvas Mode.
@@ -1350,7 +1427,7 @@ class WCIPC_Frontend {
 		list( $safe_main, $safe_upsells ) = $this->enforce_offer_allowlist( $offer_id, $main_id, $upsell_ids );
 
 		if ( $safe_main > 0 ) {
-			$this->sync_offer_cart( $safe_main, $safe_upsells, true );
+			$this->sync_offer_cart( $safe_main, $safe_upsells, false );
 		}
 	}
 

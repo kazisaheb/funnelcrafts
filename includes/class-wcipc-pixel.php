@@ -32,6 +32,20 @@ class WCIPC_Pixel {
 	 */
 	private static $is_custom_thankyou = false;
 
+	/**
+	 * Deferred Purchase order IDs queued during `?wc-ajax=checkout` to avoid blocking order placement.
+	 *
+	 * @var array<int,bool>
+	 */
+	private static $deferred_purchase_orders = array();
+
+	/**
+	 * Whether the post-response shutdown dispatcher has been registered on this request.
+	 *
+	 * @var bool
+	 */
+	private static $shutdown_registered = false;
+
 	public function __construct( WCIPC_License $license ) {
 		$this->license = $license;
 
@@ -952,8 +966,12 @@ class WCIPC_Pixel {
 		}
 
 		$user_data = array(
-			'client_ip_address' => class_exists( 'WCIPC_Protection' ) ? WCIPC_Protection::get_client_ip() : ( isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '' ),
-			'client_user_agent' => isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '',
+			'client_ip_address' => ! empty( $user_overrides['ip'] )
+				? sanitize_text_field( (string) $user_overrides['ip'] )
+				: ( class_exists( 'WCIPC_Protection' ) ? WCIPC_Protection::get_client_ip() : ( isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '' ) ),
+			'client_user_agent' => ! empty( $user_overrides['user_agent'] )
+				? sanitize_text_field( (string) $user_overrides['user_agent'] )
+				: ( isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '' ),
 		);
 
 		$fbp = ! empty( $user_overrides['fbp'] ) ? (string) $user_overrides['fbp'] : ( ! empty( $_COOKIE['_fbp'] ) ? sanitize_text_field( wp_unslash( $_COOKIE['_fbp'] ) ) : '' );
@@ -1067,8 +1085,12 @@ class WCIPC_Pixel {
 		}
 
 		$user = array(
-			'ip'         => class_exists( 'WCIPC_Protection' ) ? WCIPC_Protection::get_client_ip() : ( isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '' ),
-			'user_agent' => isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '',
+			'ip'         => ! empty( $user_overrides['ip'] )
+				? sanitize_text_field( (string) $user_overrides['ip'] )
+				: ( class_exists( 'WCIPC_Protection' ) ? WCIPC_Protection::get_client_ip() : ( isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '' ) ),
+			'user_agent' => ! empty( $user_overrides['user_agent'] )
+				? sanitize_text_field( (string) $user_overrides['user_agent'] )
+				: ( isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '' ),
 		);
 
 		$ttclid = ! empty( $user_overrides['ttclid'] )
@@ -1151,6 +1173,68 @@ class WCIPC_Pixel {
 	}
 
 	/**
+	 * Detect active checkout order-creation requests (?wc-ajax=checkout or Store API checkout).
+	 */
+	private static function is_checkout_submission_request() {
+		$wc_ajax = ! empty( $_GET['wc-ajax'] ) ? sanitize_key( wp_unslash( $_GET['wc-ajax'] ) ) : '';
+		if ( 'checkout' === $wc_ajax ) {
+			return true;
+		}
+		if ( defined( 'REST_REQUEST' ) && REST_REQUEST ) {
+			$req_uri = isset( $_SERVER['REQUEST_URI'] ) ? (string) $_SERVER['REQUEST_URI'] : '';
+			if ( false !== strpos( $req_uri, '/wc/store/' ) && false !== strpos( $req_uri, '/checkout' ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * WP-Cron static callback: dispatch Purchase server events asynchronously if Thank You page was closed early.
+	 */
+	public static function run_cron_purchase_dispatch( $order_id ) {
+		if ( ! class_exists( 'WCIPC_License' ) ) {
+			return;
+		}
+		$instance = new self( WCIPC_License::instance() );
+		$order    = wc_get_order( intval( $order_id ) );
+		if ( $order instanceof WC_Order ) {
+			$instance->execute_purchase_server_dispatch( $order, null, null, null, null, true );
+		}
+	}
+
+	/**
+	 * Post-response shutdown dispatcher: flushes response on FPM/LiteSpeed so the customer redirects
+	 * in 0ms before executing outbound Meta CAPI & TikTok Events API HTTP requests.
+	 */
+	public function flush_and_dispatch_deferred_purchases() {
+		if ( empty( self::$deferred_purchase_orders ) ) {
+			return;
+		}
+
+		if ( function_exists( 'fastcgi_finish_request' ) ) {
+			@ignore_user_abort( true );
+			@fastcgi_finish_request();
+		} elseif ( function_exists( 'litespeed_finish_request' ) ) {
+			@ignore_user_abort( true );
+			@litespeed_finish_request();
+		} else {
+			// Wait for woocommerce_thankyou (on redirect) or scheduled +6s WP-Cron fallback on mod_php/CGI.
+			return;
+		}
+
+		$order_ids                      = array_keys( self::$deferred_purchase_orders );
+		self::$deferred_purchase_orders = array();
+
+		foreach ( $order_ids as $oid ) {
+			$order = wc_get_order( intval( $oid ) );
+			if ( $order instanceof WC_Order ) {
+				$this->execute_purchase_server_dispatch( $order, null, null, null, null, true );
+			}
+		}
+	}
+
+	/**
 	 * Guaranteed server-side Meta CAPI + TikTok Events API Purchase dispatch strictly on CONFIRMED orders.
 	 */
 	public function dispatch_purchase_server_events_on_confirmed_order( $order_id ) {
@@ -1159,6 +1243,7 @@ class WCIPC_Pixel {
 			return;
 		}
 
+		$oid      = intval( $order->get_id() );
 		$offer_id = intval( $order->get_meta( '_wcipc_offer_id', true ) );
 		$meta_cfg = $this->resolve_active_pixel_config( $offer_id );
 		$tt_cfg   = $this->resolve_active_tiktok_config( $offer_id );
@@ -1170,18 +1255,64 @@ class WCIPC_Pixel {
 			return;
 		}
 
-		$content_ids = array();
-		$meta_items  = array();
-		$tt_items    = array();
-		$num_items   = 0;
+		// Never stall checkout JSON response on third-party CAPI/TikTok TLS roundtrips.
+		if ( self::is_checkout_submission_request() && ! wp_doing_cron() ) {
+			self::$deferred_purchase_orders[ $oid ] = true;
+			if ( function_exists( 'wp_next_scheduled' ) && function_exists( 'wp_schedule_single_event' ) && ! wp_next_scheduled( 'wcipc_async_pixel_purchase', array( $oid ) ) ) {
+				wp_schedule_single_event( time() + 6, 'wcipc_async_pixel_purchase', array( $oid ) );
+			}
+			if ( ! self::$shutdown_registered ) {
+				self::$shutdown_registered = true;
+				register_shutdown_function( array( $this, 'flush_and_dispatch_deferred_purchases' ) );
+			}
+			return;
+		}
+
+		$this->execute_purchase_server_dispatch( $order, $meta_cfg, $tt_cfg, $need_meta, $need_tt );
+	}
+
+	/**
+	 * Execute the actual Meta CAPI and TikTok Events API Purchase HTTP requests for a confirmed order.
+	 */
+	private function execute_purchase_server_dispatch( WC_Order $order, $meta_cfg = null, $tt_cfg = null, $need_meta = null, $need_tt = null, $blocking = false ) {
+		if ( ! self::is_confirmed_purchase_order( $order ) ) {
+			return;
+		}
+
+		$offer_id = intval( $order->get_meta( '_wcipc_offer_id', true ) );
+		if ( null === $meta_cfg ) {
+			$meta_cfg = $this->resolve_active_pixel_config( $offer_id );
+		}
+		if ( null === $tt_cfg ) {
+			$tt_cfg = $this->resolve_active_tiktok_config( $offer_id );
+		}
+		if ( null === $need_meta ) {
+			$need_meta = ( $meta_cfg && ! empty( $meta_cfg['capi_enabled'] ) && self::is_event_enabled( 'meta', 'Purchase' ) && ! $order->get_meta( '_wcipc_capi_purchase_sent', true ) );
+		}
+		if ( null === $need_tt ) {
+			$need_tt = ( $tt_cfg && ! empty( $tt_cfg['eapi_enabled'] ) && self::is_event_enabled( 'tiktok', 'Purchase' ) && ! $order->get_meta( '_wcipc_tt_eapi_purchase_sent', true ) );
+		}
+
+		if ( ! $need_meta && ! $need_tt ) {
+			return;
+		}
+
+		$content_ids   = array();
+		$meta_items    = array();
+		$tt_items      = array();
+		$num_items     = 0;
+		$cid_memo      = array();
 
 		foreach ( $order->get_items() as $item ) {
 			$pid = $item->get_variation_id() ? intval( $item->get_variation_id() ) : intval( $item->get_product_id() );
 			if ( $pid <= 0 ) {
 				continue;
 			}
-			$prod       = wc_get_product( $pid );
-			$cid        = $prod ? self::resolve_product_content_id( $prod ) : strval( $pid );
+			if ( ! isset( $cid_memo[ $pid ] ) ) {
+				$prod             = wc_get_product( $pid );
+				$cid_memo[ $pid ] = $prod ? self::resolve_product_content_id( $prod ) : strval( $pid );
+			}
+			$cid        = $cid_memo[ $pid ];
 			$qty        = max( 1, intval( $item->get_quantity() ) );
 			$item_price = round( floatval( $order->get_item_total( $item, true, true ) ), 2 );
 
@@ -1214,6 +1345,8 @@ class WCIPC_Pixel {
 			'city'        => (string) $order->get_billing_city(),
 			'country'     => $billing_country,
 			'external_id' => 'wcipc_order_' . $order->get_id(),
+			'ip'          => (string) $order->get_customer_ip_address(),
+			'user_agent'  => (string) $order->get_customer_user_agent(),
 			'fbp'         => (string) $order->get_meta( '_wcipc_fbp', true ),
 			'fbc'         => (string) $order->get_meta( '_wcipc_fbc', true ),
 			'ttclid'      => (string) $order->get_meta( '_wcipc_ttclid', true ),
@@ -1236,7 +1369,11 @@ class WCIPC_Pixel {
 				'num_items'    => max( 1, $num_items ),
 				'order_id'     => (string) $order->get_order_number(),
 			);
-			if ( $this->send_capi_event( $meta_cfg, 'Purchase', $event_id, $meta_custom, $user_overrides ) ) {
+			$capi_res = $this->send_capi_event( $meta_cfg, 'Purchase', $event_id, $meta_custom, $user_overrides, $blocking );
+			$capi_ok  = $blocking
+				? ( ! is_wp_error( $capi_res ) && wp_remote_retrieve_response_code( $capi_res ) >= 200 && wp_remote_retrieve_response_code( $capi_res ) < 400 )
+				: (bool) $capi_res;
+			if ( $capi_ok ) {
 				$order->update_meta_data( '_wcipc_capi_purchase_sent', 1 );
 				$dirty_meta = true;
 			}
@@ -1249,10 +1386,14 @@ class WCIPC_Pixel {
 				'content_type' => 'product',
 				'contents'     => $tt_items,
 			);
-			if ( $this->send_tiktok_event( $tt_cfg, 'Purchase', $event_id, $tt_props, $user_overrides ) ) {
+			$tt_res = $this->send_tiktok_event( $tt_cfg, 'Purchase', $event_id, $tt_props, $user_overrides, $blocking );
+			$tt_ok  = $blocking
+				? ( ! is_wp_error( $tt_res ) && wp_remote_retrieve_response_code( $tt_res ) >= 200 && wp_remote_retrieve_response_code( $tt_res ) < 400 )
+				: (bool) $tt_res;
+			if ( $tt_ok ) {
 				$gp = self::get_global_settings();
 				if ( ! empty( $gp['tt_legacy_complete_payment'] ) ) {
-					$this->send_tiktok_event( $tt_cfg, 'CompletePayment', $event_id . '_cp', $tt_props, $user_overrides );
+					$this->send_tiktok_event( $tt_cfg, 'CompletePayment', $event_id . '_cp', $tt_props, $user_overrides, $blocking );
 				}
 				$order->update_meta_data( '_wcipc_tt_eapi_purchase_sent', 1 );
 				$dirty_meta = true;

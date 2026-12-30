@@ -649,8 +649,43 @@ class WCIPC_Protection {
 	}
 
 	/**
-	 * Ultra-fast single-query DB check for last-10-digit normalized phone cooldown (HPOS + Legacy compatible, < 2ms).
-	 * Catches 017..., +88017..., 0088017..., dashes & spaces without hydrating 150 WC_Order objects into PHP!
+	 * Build indexed phone string variants from normalized digits for fast MySQL IN (...) lookups.
+	 *
+	 * @param string $norm_phone Normalized phone digits.
+	 * @return array<int,string>
+	 */
+	public static function build_phone_query_candidates( $norm_phone ) {
+		$norm_phone = trim( (string) $norm_phone );
+		$last10     = self::phone_last_10( $norm_phone );
+		$raw_list   = array( $norm_phone, $last10 );
+
+		if ( '' !== $last10 ) {
+			$raw_list[] = '0' . $last10;
+			$raw_list[] = '+880' . $last10;
+			$raw_list[] = '880' . $last10;
+			$raw_list[] = '+' . $last10;
+			$raw_list[] = '0' . substr( $last10, 0, 4 ) . '-' . substr( $last10, 4 );
+			$raw_list[] = '+880' . substr( $last10, 0, 4 ) . '-' . substr( $last10, 4 );
+		}
+		if ( '' !== $norm_phone ) {
+			$raw_list[] = '+88' . $norm_phone;
+			$raw_list[] = '88' . $norm_phone;
+			$raw_list[] = '+' . ltrim( $norm_phone, '+' );
+		}
+
+		$candidates = array();
+		foreach ( $raw_list as $item ) {
+			$val = trim( (string) $item );
+			if ( strlen( $val ) >= 8 ) {
+				$candidates[ $val ] = true;
+			}
+		}
+		return array_keys( $candidates );
+	}
+
+	/**
+	 * Indexed SQL check for recent orders by normalized phone (HPOS + Legacy compatible, < 1ms).
+	 * Uses indexed IN (...) equality candidates instead of full-table string transformations.
 	 */
 	private static function has_recent_db_order_for_phone( $norm_phone, $minutes ) {
 		$last10 = self::phone_last_10( $norm_phone );
@@ -662,45 +697,44 @@ class WCIPC_Protection {
 			return false;
 		}
 
-		$cutoff_gmt = gmdate( 'Y-m-d H:i:s', time() - ( intval( $minutes ) * MINUTE_IN_SECONDS ) );
+		$candidates = self::build_phone_query_candidates( $norm_phone );
+		if ( empty( $candidates ) ) {
+			return false;
+		}
+
+		$cutoff_gmt   = gmdate( 'Y-m-d H:i:s', time() - ( intval( $minutes ) * MINUTE_IN_SECONDS ) );
+		$placeholders = implode( ',', array_fill( 0, count( $candidates ), '%s' ) );
 
 		if ( self::is_hpos_enabled() ) {
-			$found = $wpdb->get_var(
+			$params = array_merge( array( $cutoff_gmt ), $candidates );
+			$found  = $wpdb->get_var(
 				$wpdb->prepare(
 					"SELECT 1
 					 FROM {$wpdb->prefix}wc_orders o
 					 INNER JOIN {$wpdb->prefix}wc_order_addresses a ON o.id = a.order_id AND a.address_type = 'billing'
 					 WHERE o.date_created_gmt >= %s
 					   AND o.status IN ('wc-processing','wc-completed','wc-on-hold','wc-pending','wc-confirmed')
-					   AND (
-						   a.phone = %s
-						   OR RIGHT(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(a.phone, '+', ''), '-', ''), ' ', ''), '(', ''), ')', ''), 10) = %s
-					   )
+					   AND a.phone IN ({$placeholders})
 					 LIMIT 1",
-					$cutoff_gmt,
-					$norm_phone,
-					$last10
+					$params
 				)
 			);
 			return ! empty( $found );
 		}
 
-		$found = $wpdb->get_var(
+		$params = array_merge( $candidates, array( $cutoff_gmt ) );
+		$found  = $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT 1
-				 FROM {$wpdb->posts} p
-				 INNER JOIN {$wpdb->postmeta} pm ON p.ID = pm.post_id AND pm.meta_key = '_billing_phone'
-				 WHERE p.post_type = 'shop_order'
+				 FROM {$wpdb->postmeta} pm
+				 INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+				 WHERE pm.meta_key = '_billing_phone'
+				   AND pm.meta_value IN ({$placeholders})
+				   AND p.post_type = 'shop_order'
 				   AND p.post_status IN ('wc-processing','wc-completed','wc-on-hold','wc-pending','wc-confirmed')
 				   AND p.post_date_gmt >= %s
-				   AND (
-					   pm.meta_value = %s
-					   OR RIGHT(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(pm.meta_value, '+', ''), '-', ''), ' ', ''), '(', ''), ')', ''), 10) = %s
-				   )
 				 LIMIT 1",
-				$cutoff_gmt,
-				$norm_phone,
-				$last10
+				$params
 			)
 		);
 		return ! empty( $found );

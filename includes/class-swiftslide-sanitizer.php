@@ -44,13 +44,15 @@ class SwiftSlide_Sanitizer {
 			'desktop_transition_speed' => 600,
 			'desktop_gap'              => 16,
 
-			// Mobile Settings (mobile always displays 1 single image)
+			// Mobile Settings (1 or 2 images)
+			'mobile_slides_to_show'    => 1,
 			'mobile_breakpoint'        => 768,
 			'mobile_aspect_ratio'      => '4:5',
 			'mobile_custom_ratio_w'    => 4,
 			'mobile_custom_ratio_h'    => 5,
 			'mobile_speed'             => 3000,
 			'mobile_transition_speed'  => 450,
+			'mobile_gap'               => 10,
 
 			// Controls & Interaction
 			'autoplay'                 => true,
@@ -230,12 +232,14 @@ class SwiftSlide_Sanitizer {
 			'desktop_gap'              => self::clamp_int( isset( $raw['desktop_gap'] ) ? $raw['desktop_gap'] : $defaults['desktop_gap'], 0, 48 ),
 
 			// Mobile
+			'mobile_slides_to_show'    => self::clamp_int( isset( $raw['mobile_slides_to_show'] ) ? $raw['mobile_slides_to_show'] : $defaults['mobile_slides_to_show'], 1, 2 ),
 			'mobile_breakpoint'        => self::clamp_int( isset( $raw['mobile_breakpoint'] ) ? $raw['mobile_breakpoint'] : $defaults['mobile_breakpoint'], 480, 1024 ),
 			'mobile_aspect_ratio'      => $mobile_ratio,
 			'mobile_custom_ratio_w'    => self::clamp_int( isset( $raw['mobile_custom_ratio_w'] ) ? $raw['mobile_custom_ratio_w'] : $defaults['mobile_custom_ratio_w'], 1, 100 ),
 			'mobile_custom_ratio_h'    => self::clamp_int( isset( $raw['mobile_custom_ratio_h'] ) ? $raw['mobile_custom_ratio_h'] : $defaults['mobile_custom_ratio_h'], 1, 100 ),
 			'mobile_speed'             => self::clamp_int( isset( $raw['mobile_speed'] ) ? $raw['mobile_speed'] : $defaults['mobile_speed'], 500, 20000 ),
 			'mobile_transition_speed'  => self::clamp_int( isset( $raw['mobile_transition_speed'] ) ? $raw['mobile_transition_speed'] : $defaults['mobile_transition_speed'], 150, 2000 ),
+			'mobile_gap'               => self::clamp_int( isset( $raw['mobile_gap'] ) ? $raw['mobile_gap'] : $defaults['mobile_gap'], 0, 32 ),
 
 			// Interaction (checkboxes)
 			'autoplay'                 => ! empty( $raw['autoplay'] ),

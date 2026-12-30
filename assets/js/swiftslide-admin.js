@@ -81,8 +81,9 @@
 		var s = state.settings;
 		var text = '';
 		if (state.previewMode === 'mobile') {
+			var mCols = Math.max(1, Math.min(2, parseInt(s.mobile_slides_to_show, 10) || 1));
 			var mRatio = resolveRatioLabel(s.mobile_aspect_ratio, s.mobile_custom_ratio_w, s.mobile_custom_ratio_h);
-			text = '1 slide · ' + mRatio + ' · ' + s.mobile_speed + 'ms';
+			text = mCols + (mCols === 1 ? ' slide' : ' slides') + ' · ' + mRatio + ' · ' + s.mobile_speed + 'ms';
 		} else {
 			var dRatio = resolveRatioLabel(s.desktop_aspect_ratio, s.desktop_custom_ratio_w, s.desktop_custom_ratio_h);
 			var cols = parseInt(s.desktop_slides_to_show, 10) || 3;
@@ -119,15 +120,19 @@
 		var mobileRatioCss = resolveAspectRatioCss(s.mobile_aspect_ratio, s.mobile_custom_ratio_w, s.mobile_custom_ratio_h);
 		var maxWidthCss = parseInt(s.max_width, 10) > 0 ? parseInt(s.max_width, 10) + 'px' : '100%';
 
+		var mCols = Math.max(1, Math.min(2, parseInt(s.mobile_slides_to_show, 10) || 1));
+		var mGap = (s.mobile_gap === undefined || s.mobile_gap === '') ? 10 : (parseInt(s.mobile_gap, 10) || 0);
+
 		var jsConfig = {
 			desktopSlidesToShow: parseInt(s.desktop_slides_to_show, 10) || 3,
-			mobileSlidesToShow: 1,
+			mobileSlidesToShow: mCols,
 			mobileBreakpoint: parseInt(s.mobile_breakpoint, 10) || 768,
 			desktopSpeed: parseInt(s.desktop_speed, 10) || 3500,
 			mobileSpeed: parseInt(s.mobile_speed, 10) || 3000,
 			desktopTransitionSpeed: parseInt(s.desktop_transition_speed, 10) || 600,
 			mobileTransitionSpeed: parseInt(s.mobile_transition_speed, 10) || 450,
 			desktopGap: parseInt(s.desktop_gap, 10) || 0,
+			mobileGap: mGap,
 			desktopRatio: desktopRatioCss,
 			mobileRatio: mobileRatioCss,
 			autoplay: Boolean(s.autoplay),
@@ -143,9 +148,11 @@
 
 		var inlineStyle = [
 			'--ss-desktop-cols:' + jsConfig.desktopSlidesToShow,
+			'--ss-mobile-cols:' + jsConfig.mobileSlidesToShow,
 			'--ss-desktop-ratio:' + desktopRatioCss,
 			'--ss-mobile-ratio:' + mobileRatioCss,
 			'--ss-desktop-gap:' + jsConfig.desktopGap + 'px',
+			'--ss-mobile-gap:' + (jsConfig.mobileSlidesToShow === 1 ? 0 : jsConfig.mobileGap) + 'px',
 			'--ss-radius:' + (parseInt(s.border_radius, 10) || 0) + 'px',
 			'--ss-fit:' + (s.image_fit === 'contain' ? 'contain' : 'cover'),
 			'--ss-accent:' + (s.accent_color || '#4f46e5'),
@@ -539,12 +546,15 @@
 			// Sync live display pill
 			$('[data-display-for="' + key + '"]').text(val);
 
-			// Toggle custom ratio inputs visibility
+			// Toggle custom ratio inputs & mobile gap visibility
 			if (key === 'desktop_aspect_ratio') {
 				$('#ss-desktop-custom-ratio').toggle(val === 'custom');
 			}
 			if (key === 'mobile_aspect_ratio') {
 				$('#ss-mobile-custom-ratio').toggle(val === 'custom');
+			}
+			if (key === 'mobile_slides_to_show') {
+				$('#ss-mobile-gap-field').toggle(parseInt(val, 10) === 2);
 			}
 
 			schedulePreviewRebuild();

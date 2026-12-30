@@ -769,23 +769,33 @@ class WCIPC_Incomplete_Orders {
 		$cutoff_mysql = $now_dt->modify( '-' . $expiry_secs . ' seconds' )->format( 'Y-m-d H:i:s' );
 		$client_ip    = class_exists( 'WCIPC_Protection' ) ? WCIPC_Protection::get_client_ip() : '';
 
-		// STRICT UNIQUE DATA CHECK: match ANY existing lead in `incomplete_orders` with this normalized phone
-		// (last 10 digits) or session token — NEVER limited to 30-min expiry so duplicates can NEVER accumulate!
+		$phone_candidates = class_exists( 'WCIPC_Protection' )
+			? WCIPC_Protection::build_phone_query_candidates( $phone_norm )
+			: array_values( array_unique( array_filter( array( $phone_norm, $raw_phone, $last10 ) ) ) );
+		if ( ! empty( $raw_phone ) && ! in_array( $raw_phone, $phone_candidates, true ) ) {
+			$phone_candidates[] = $raw_phone;
+		}
+		if ( empty( $phone_candidates ) ) {
+			$phone_candidates = array( $phone_norm );
+		}
+		$ph_in     = implode( ',', array_fill( 0, count( $phone_candidates ), '%s' ) );
+		$row_params = array_merge( $phone_candidates, $phone_candidates );
+		$sess_sql   = '';
+		if ( '' !== $sess_tok ) {
+			$sess_sql     = ' OR session_token = %s';
+			$row_params[] = $sess_tok;
+		}
+
+		// STRICT UNIQUE DATA CHECK: match ANY existing lead in `incomplete_orders` using indexed phone/session columns.
 		$existing_row = $wpdb->get_row(
 			$wpdb->prepare(
 				"SELECT id, name, address, phone, phone_normalized, cart_items, custom_fields, cart_total, status
 				 FROM {$table_name}
-				 WHERE phone_normalized = %s
-				    OR RIGHT(phone_normalized, 10) = %s
-				    OR RIGHT(REPLACE(REPLACE(REPLACE(REPLACE(phone, '+', ''), '-', ''), ' ', ''), '.', ''), 10) = %s
-				    OR (%s <> '' AND session_token = %s)
+				 WHERE phone_normalized IN ({$ph_in})
+				    OR phone IN ({$ph_in}){$sess_sql}
 				 ORDER BY id DESC
 				 LIMIT 1",
-				$phone_norm,
-				$last10,
-				$last10,
-				$sess_tok,
-				$sess_tok
+				$row_params
 			),
 			ARRAY_A
 		);
@@ -892,7 +902,7 @@ class WCIPC_Incomplete_Orders {
 	 * Remove matching incomplete order record once a real WooCommerce order is placed.
 	 */
 	/**
-	 * Fast check whether a real WooCommerce order was placed for this normalized phone within the last N seconds.
+	 * Fast indexed check whether a real WooCommerce order was placed for this normalized phone within the last N seconds.
 	 */
 	private static function has_very_recent_real_order_for_phone( $norm_phone, $seconds = 180 ) {
 		$last10 = strlen( $norm_phone ) >= 10 ? substr( $norm_phone, -10 ) : $norm_phone;
@@ -904,51 +914,57 @@ class WCIPC_Incomplete_Orders {
 			return false;
 		}
 
-		$cutoff_gmt = gmdate( 'Y-m-d H:i:s', time() - max( 30, intval( $seconds ) ) );
-		$is_hpos    = class_exists( '\Automattic\WooCommerce\Utilities\OrderUtil' )
+		$candidates = class_exists( 'WCIPC_Protection' )
+			? WCIPC_Protection::build_phone_query_candidates( $norm_phone )
+			: array_values( array_unique( array_filter( array( $norm_phone, $last10, '0' . $last10, '+88' . $norm_phone, '88' . $norm_phone ) ) ) );
+		if ( empty( $candidates ) ) {
+			return false;
+		}
+
+		$cutoff_gmt   = gmdate( 'Y-m-d H:i:s', time() - max( 30, intval( $seconds ) ) );
+		$placeholders = implode( ',', array_fill( 0, count( $candidates ), '%s' ) );
+		$is_hpos      = class_exists( '\Automattic\WooCommerce\Utilities\OrderUtil' )
 			&& method_exists( '\Automattic\WooCommerce\Utilities\OrderUtil', 'custom_orders_table_usage_is_enabled' )
 			&& \Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled();
 
 		if ( $is_hpos ) {
-			$found = $wpdb->get_var(
+			$params = array_merge( array( $cutoff_gmt ), $candidates );
+			$found  = $wpdb->get_var(
 				$wpdb->prepare(
 					"SELECT 1
 					 FROM {$wpdb->prefix}wc_orders o
 					 INNER JOIN {$wpdb->prefix}wc_order_addresses a ON o.id = a.order_id AND a.address_type = 'billing'
 					 WHERE o.date_created_gmt >= %s
 					   AND o.status IN ('wc-processing','wc-completed','wc-on-hold','wc-pending','wc-confirmed')
-					   AND (a.phone = %s OR RIGHT(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(a.phone, '+', ''), '-', ''), ' ', ''), '(', ''), ')', ''), 10) = %s)
+					   AND a.phone IN ({$placeholders})
 					 LIMIT 1",
-					$cutoff_gmt,
-					$norm_phone,
-					$last10
+					$params
 				)
 			);
 			return ! empty( $found );
 		}
 
-		$found = $wpdb->get_var(
+		$params = array_merge( $candidates, array( $cutoff_gmt ) );
+		$found  = $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT 1
-				 FROM {$wpdb->posts} p
-				 INNER JOIN {$wpdb->postmeta} pm ON p.ID = pm.post_id AND pm.meta_key = '_billing_phone'
-				 WHERE p.post_type = 'shop_order'
+				 FROM {$wpdb->postmeta} pm
+				 INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+				 WHERE pm.meta_key = '_billing_phone'
+				   AND pm.meta_value IN ({$placeholders})
+				   AND p.post_type = 'shop_order'
 				   AND p.post_status IN ('wc-processing','wc-completed','wc-on-hold','wc-pending','wc-confirmed')
 				   AND p.post_date_gmt >= %s
-				   AND (pm.meta_value = %s OR RIGHT(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(pm.meta_value, '+', ''), '-', ''), ' ', ''), '(', ''), ')', ''), 10) = %s)
 				 LIMIT 1",
-				$cutoff_gmt,
-				$norm_phone,
-				$last10
+				$params
 			)
 		);
 		return ! empty( $found );
 	}
 
 	/**
-	 * Bullet-proof Auto-Remove: deletes matching Incomplete rows by normalized phone, raw phone,
-	 * last-10-digit suffix (including legacy rows), AND checkout session token, then locks out
-	 * late-arriving XHR / sendBeacon ghosts for 10 minutes.
+	 * Fast indexed Auto-Remove: deletes matching Incomplete rows by indexed phone variants and checkout session token,
+	 * then locks out late-arriving XHR / sendBeacon ghosts for 10 minutes.
 	 */
 	private function cleanup_completed_order( $raw_phone = '', $session_token = '' ) {
 		$settings = self::get_settings();
@@ -991,18 +1007,17 @@ class WCIPC_Incomplete_Orders {
 		$params     = array();
 
 		if ( strlen( $norm ) >= 6 ) {
-			$conds[]  = 'phone_normalized = %s';
-			$params[] = $norm;
-			$conds[]  = 'phone = %s';
-			$params[] = $raw_phone;
-			$conds[]  = 'phone = %s';
-			$params[] = $norm;
-			if ( strlen( $last10 ) === 10 ) {
-				$conds[]  = 'RIGHT(phone_normalized, 10) = %s';
-				$params[] = $last10;
-				$conds[]  = "RIGHT(REPLACE(REPLACE(REPLACE(REPLACE(phone, '+', ''), '-', ''), ' ', ''), '.', ''), 10) = %s";
-				$params[] = $last10;
+			$candidates = class_exists( 'WCIPC_Protection' )
+				? WCIPC_Protection::build_phone_query_candidates( $norm )
+				: array_values( array_unique( array_filter( array( $norm, $raw_phone, $last10 ) ) ) );
+			if ( '' !== $raw_phone && ! in_array( $raw_phone, $candidates, true ) ) {
+				$candidates[] = $raw_phone;
 			}
+			$in_ph  = implode( ',', array_fill( 0, count( $candidates ), '%s' ) );
+			$conds[] = "phone_normalized IN ({$in_ph})";
+			$params  = array_merge( $params, $candidates );
+			$conds[] = "phone IN ({$in_ph})";
+			$params  = array_merge( $params, $candidates );
 		}
 
 		if ( '' !== $sess_tok ) {

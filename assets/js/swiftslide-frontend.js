@@ -18,6 +18,7 @@
 		desktopTransitionSpeed: 600,
 		mobileTransitionSpeed: 450,
 		desktopGap: 16,
+		mobileGap: 10,
 		desktopRatio: '16 / 9',
 		mobileRatio: '4 / 5',
 		autoplay: true,
@@ -70,13 +71,14 @@
 		}
 		var merged = Object.assign({}, DEFAULTS, parsed, overrideConfig || {});
 		merged.desktopSlidesToShow = clamp(parseInt(merged.desktopSlidesToShow, 10) || 3, 1, 6);
-		merged.mobileSlidesToShow = 1; // Strictly 1 single image on mobile.
+		merged.mobileSlidesToShow = clamp(parseInt(merged.mobileSlidesToShow, 10) || 1, 1, 2);
 		merged.mobileBreakpoint = clamp(parseInt(merged.mobileBreakpoint, 10) || 768, 480, 1024);
 		merged.desktopSpeed = clamp(parseInt(merged.desktopSpeed, 10) || 3500, 500, 20000);
 		merged.mobileSpeed = clamp(parseInt(merged.mobileSpeed, 10) || 3000, 500, 20000);
 		merged.desktopTransitionSpeed = clamp(parseInt(merged.desktopTransitionSpeed, 10) || 600, 150, 2000);
 		merged.mobileTransitionSpeed = clamp(parseInt(merged.mobileTransitionSpeed, 10) || 450, 150, 2000);
 		merged.desktopGap = clamp(parseInt(merged.desktopGap, 10) || 0, 0, 48);
+		merged.mobileGap = clamp(merged.mobileGap === undefined ? 10 : (parseInt(merged.mobileGap, 10) || 0), 0, 32);
 		return merged;
 	}
 
@@ -211,11 +213,11 @@
 		this.stopAnimation();
 
 		this.isMobile = mobileNow;
-		var desiredVisible = mobileNow ? 1 : this.config.desktopSlidesToShow;
+		var desiredVisible = mobileNow ? this.config.mobileSlidesToShow : this.config.desktopSlidesToShow;
 		this.visibleCount = Math.max(1, Math.min(desiredVisible, this.originalSlides.length));
 		this.currentSpeed = mobileNow ? this.config.mobileSpeed : this.config.desktopSpeed;
 		this.currentTransitionSpeed = mobileNow ? this.config.mobileTransitionSpeed : this.config.desktopTransitionSpeed;
-		this.currentGap = (mobileNow || this.visibleCount === 1) ? 0 : this.config.desktopGap;
+		this.currentGap = (this.visibleCount === 1) ? 0 : (mobileNow ? this.config.mobileGap : this.config.desktopGap);
 
 		this.root.classList.toggle('is-mobile', mobileNow);
 		this.root.classList.toggle('is-desktop', !mobileNow);
