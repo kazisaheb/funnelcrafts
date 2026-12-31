@@ -1,5 +1,134 @@
 jQuery(function ($) {
 	var swapTimer = null;
+	var lastKnownShipCost = null;
+
+	// Eliminate jQuery blockUI fadeIn/fadeOut delays inside FunnelCrafts checkout pages.
+	if ($.blockUI && $.blockUI.defaults && ($('#custom-direct-checkout-wrapper').length || $('body').hasClass('wcipc-custom-checkout-active'))) {
+		$.blockUI.defaults.fadeIn = 0;
+		$.blockUI.defaults.fadeOut = 0;
+	}
+
+	function parseWooPriceText(str) {
+		if (!str) return null;
+		var cleaned = String(str).replace(/[^\d.,-]/g, '');
+		if (!cleaned) return null;
+		// Normalize decimal separator cleanly whether thousand comma + dot decimal or bare digits.
+		var lastComma = cleaned.lastIndexOf(',');
+		var lastDot = cleaned.lastIndexOf('.');
+		if (lastComma > -1 && lastDot > -1) {
+			if (lastComma > lastDot) {
+				cleaned = cleaned.replace(/\./g, '').replace(',', '.');
+			} else {
+				cleaned = cleaned.replace(/,/g, '');
+			}
+		} else if (lastComma > -1) {
+			var afterComma = cleaned.slice(lastComma + 1);
+			cleaned = (afterComma.length === 2) ? cleaned.replace(',', '.') : cleaned.replace(/,/g, '');
+		}
+		var val = parseFloat(cleaned);
+		return isNaN(val) ? null : val;
+	}
+
+	function formatLikeSample($priceEl, numericTotal) {
+		if (!$priceEl || !$priceEl.length || isNaN(numericTotal)) return null;
+		var origText = $priceEl.text();
+		var numMatch = origText.match(/[\d][\d,.\s]*/);
+		if (!numMatch) return null;
+		var sampleNum = numMatch[0].trim();
+		var decimals = 0;
+		var decSep = '.';
+		var thouSep = '';
+		var dotIdx = sampleNum.lastIndexOf('.');
+		var comIdx = sampleNum.lastIndexOf(',');
+		if (dotIdx > comIdx && (sampleNum.length - dotIdx - 1) <= 2 && dotIdx > -1) {
+			decimals = sampleNum.length - dotIdx - 1;
+			decSep = '.';
+			if (comIdx > -1) thouSep = ',';
+		} else if (comIdx > dotIdx && (sampleNum.length - comIdx - 1) <= 2 && comIdx > -1) {
+			decimals = sampleNum.length - comIdx - 1;
+			decSep = ',';
+			if (dotIdx > -1) thouSep = '.';
+		} else if (comIdx > -1) {
+			thouSep = ',';
+		}
+		var fixed = Math.max(0, numericTotal).toFixed(decimals);
+		var parts = fixed.split('.');
+		if (thouSep) {
+			parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, thouSep);
+		}
+		var formattedNum = decimals > 0 ? (parts[0] + decSep + parts[1]) : parts[0];
+		return origText.replace(sampleNum, formattedNum);
+	}
+
+	function getSelectedShippingCost() {
+		var $shipChecked = $('ul#shipping_method input.shipping_method[type="radio"]:checked').first();
+		if ($shipChecked.length) {
+			var $shipAmt = $shipChecked.closest('li').find('.woocommerce-Price-amount').first();
+			if ($shipAmt.length) {
+				var parsedShip = parseWooPriceText($shipAmt.text());
+				if (parsedShip !== null) {
+					return parsedShip;
+				}
+			}
+		}
+		return 0;
+	}
+
+	function applyOptimisticOrderTotals() {
+		var $table = $('table.woocommerce-checkout-review-order-table');
+		if (!$table.length || $table.find('tr.cart-discount, tr.fee, tr.tax-rate').length) {
+			return;
+		}
+
+		var shipCost = getSelectedShippingCost();
+		var $totalBdi = $table.find('tr.order-total td .woocommerce-Price-amount').first();
+		var $bdiInner = $totalBdi.find('bdi').length ? $totalBdi.find('bdi').first() : $totalBdi;
+		if (!$bdiInner.length) {
+			return;
+		}
+
+		var total = null;
+		var $mainRadio = $('input[name="direct_checkout_product"]:checked').first();
+		if ($mainRadio.length) {
+			var mainPrice = parseFloat($mainRadio.closest('.product-option-card').attr('data-price-num'));
+			if (!isNaN(mainPrice)) {
+				total = mainPrice;
+				$('input.wcipc-upsell-checkbox:checked').each(function () {
+					var uPrice = parseFloat($(this).closest('.wcipc-upsell-card').attr('data-price-num'));
+					if (!isNaN(uPrice)) {
+						total += uPrice;
+					}
+				});
+				total += shipCost;
+			}
+		} else if (lastKnownShipCost !== null) {
+			var curTotalNum = parseWooPriceText($bdiInner.clone().find('.woocommerce-Price-currencySymbol').remove().end().text());
+			if (curTotalNum !== null) {
+				total = Math.max(0, curTotalNum - lastKnownShipCost + shipCost);
+			}
+		}
+
+		lastKnownShipCost = shipCost;
+		if (total === null || isNaN(total)) {
+			return;
+		}
+
+		var curHtml = $bdiInner.html();
+		var symEl = $bdiInner.find('.woocommerce-Price-currencySymbol').first();
+		if (symEl.length) {
+			var formatted = formatLikeSample($bdiInner.clone().find('.woocommerce-Price-currencySymbol').remove().end(), total);
+			if (formatted !== null) {
+				var symHtml = symEl[0].outerHTML;
+				var symAfter = $.trim($bdiInner.text()).indexOf(symEl.text()) > 0;
+				$bdiInner.html(symAfter ? (formatted + symHtml) : (symHtml + formatted));
+			}
+		} else {
+			var plainFormatted = formatLikeSample($bdiInner, total);
+			if (plainFormatted !== null && curHtml !== plainFormatted) {
+				$bdiInner.text(plainFormatted);
+			}
+		}
+	}
 
 	function syncShippingCardState() {
 		$('table.woocommerce-checkout-review-order-table tr.woocommerce-shipping-totals').each(function () {
@@ -19,7 +148,12 @@ jQuery(function ($) {
 		});
 	}
 
-	// Tap anywhere on a shipping card to select that shipping option cleanly on mobile.
+	// Sync initial shipping cost baseline cleanly on load.
+	if ($('ul#shipping_method input.shipping_method[type="radio"]:checked').length) {
+		lastKnownShipCost = getSelectedShippingCost();
+	}
+
+	// Tap anywhere on a shipping card to select that shipping option instantaneously.
 	$(document).on('click', 'ul#shipping_method li', function (e) {
 		var $radio = $(this).find('input.shipping_method[type="radio"]');
 		if (!$radio.length) {
@@ -31,23 +165,27 @@ jQuery(function ($) {
 			}
 		}
 		syncShippingCardState();
+		applyOptimisticOrderTotals();
 	});
 
-	$(document).on('change', 'input.shipping_method', syncShippingCardState);
-
-	function triggerCartSync(immediate) {
+	$(document).on('change', 'input.shipping_method', function () {
+		syncShippingCardState();
+		applyOptimisticOrderTotals();
 		$('#order_review').addClass('wcipc-is-updating');
+	});
+
+	function triggerCartSync(delayMs) {
+		$('#order_review').addClass('wcipc-is-updating');
+		applyOptimisticOrderTotals();
 		if (swapTimer) {
 			clearTimeout(swapTimer);
 			swapTimer = null;
 		}
-		if (immediate) {
-			$(document.body).trigger('update_checkout');
-			return;
-		}
+		var ms = typeof delayMs === 'number' ? delayMs : 12;
 		swapTimer = setTimeout(function () {
+			swapTimer = null;
 			$(document.body).trigger('update_checkout');
-		}, 20);
+		}, ms);
 	}
 
 	// Instant main product swap via WooCommerce's native single-request ?wc-ajax=update_order_review.
@@ -55,13 +193,13 @@ jQuery(function ($) {
 		var $card = $(this).closest('.product-option-card');
 		$card.closest('.product-options-list').find('.product-option-card').removeClass('is-selected');
 		$card.addClass('is-selected');
-		triggerCartSync(true);
+		triggerCartSync(12);
 	});
 
-	// Optional Upsell multi-select checkboxes (adds/removes additional regular products cleanly).
+	// Optional Upsell multi-select checkboxes (coalesces quick multi-toggles into one fast request).
 	$(document).on('change', 'input.wcipc-upsell-checkbox', function () {
 		$(this).closest('.wcipc-upsell-card').toggleClass('is-selected', $(this).is(':checked'));
-		triggerCartSync(true);
+		triggerCartSync(45);
 	});
 
 	// Restore visual state if browser preserved checked upsell boxes on back navigation.
@@ -73,6 +211,9 @@ jQuery(function ($) {
 	$(document.body).on('updated_checkout checkout_error', function () {
 		$('#order_review').removeClass('wcipc-is-updating');
 		syncShippingCardState();
+		if ($('ul#shipping_method input.shipping_method[type="radio"]:checked').length) {
+			lastKnownShipCost = getSelectedShippingCost();
+		}
 	});
 
 	// Visual highlight toggle for custom Radio with Icons field cards.

@@ -1,5 +1,10 @@
 # FunnelCrafts Changelog
 
+## 1.5.2
+- Collapsible Product Field Rules: each product-specific Size/Color rule now collapses by default with the assigned Product Name(s) right in the rule header, plus a guided Step 1 prompt to search/assign target product(s) or IDs first.
+- Collapsible Admin Sections Across All Panels: every settings card section across Offer Funnels, Product Checkout, Catalog, Pixel Setup, Header & Footer Scripts, and Protection now collapses by default with instant Expand/Collapse controls and automatic Select2/CodeMirror/Slider Preview refresh.
+- Checkout Speed Optimization: eliminated WooCommerce jQuery blockUI fade/freeze overlays, added instant 0ms optimistic totals & card highlight previews on product swaps, upsell checkboxes, and delivery method clicks, added O(1) session cart skip on shipping changes, single-batch product priming, and incremental cart delta updates for upsells.
+
 ## 1.5.1
 - Removed the per-product WooCommerce Edit Product FunnelCrafts Fields tab, panel hooks, and post meta hooks to avoid conflicts with default WooCommerce product editing features.
 - Retained full Rule-Based Targeting inside FunnelCrafts -> Product Checkout Card 3 (assign Size, Color & Custom Selections via Product Search, quick Product IDs entry, or Product Categories).

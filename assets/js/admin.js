@@ -402,13 +402,23 @@ jQuery(function ($) {
 		});
 	}
 
-	function toggleCollapsibleScriptCard($card) {
+	function toggleCollapsibleScriptCard($card, forceExpand) {
 		if (!$card || !$card.length) return;
-		var $body = $card.find('.wcipc-collapsible-body').first();
-		var $btn = $card.find('.wcipc-collapsible-toggle').first();
+		var $body = $card.children('.wcipc-collapsible-body').first();
+		if (!$body.length) {
+			$body = $card.find('.wcipc-collapsible-body').first();
+		}
+		var $btn = $card.children('.wcipc-collapsible-head').find('.wcipc-collapsible-toggle').first();
+		if (!$btn.length) {
+			$btn = $card.find('.wcipc-collapsible-toggle').first();
+		}
 		if (!$body.length) return;
 
-		var willExpand = $card.hasClass('is-collapsed');
+		var isCurrentlyCollapsed = $card.hasClass('is-collapsed');
+		var willExpand = (typeof forceExpand === 'boolean') ? forceExpand : isCurrentlyCollapsed;
+		if (willExpand === !isCurrentlyCollapsed) {
+			return;
+		}
 		$card.toggleClass('is-collapsed', !willExpand);
 		if ($btn.length) {
 			$btn.attr('aria-expanded', willExpand ? 'true' : 'false');
@@ -418,6 +428,14 @@ jQuery(function ($) {
 		if (willExpand) {
 			$body.stop(true, true).slideDown(150, function () {
 				refreshIdeEditorsInPanel($body);
+				if ($body.find('.wc-enhanced-select, .wc-product-search').length) {
+					$body.find('.select2-container').css('width', '100%');
+					$(document.body).trigger('wc-enhanced-select-init');
+				}
+				var ssInst = $card.data('ssPreviewInst');
+				if (ssInst && typeof ssInst.evaluateMode === 'function') {
+					ssInst.evaluateMode(false);
+				}
 			});
 			setTimeout(function () {
 				refreshIdeEditorsInPanel($body);
@@ -427,14 +445,70 @@ jQuery(function ($) {
 		}
 	}
 
+	function initCollapsibleAdminSections() {
+		var toggleBtnHtml =
+			'<button type="button" class="wcipc-collapsible-toggle" aria-expanded="false">' +
+				'<span class="wcipc-collapsible-toggle-text">Expand</span>' +
+				'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>' +
+			'</button>';
+
+		$('.wcipc-studio .wcipc-settings-card').each(function () {
+			var $card = $(this);
+			if ($card.hasClass('wcipc-collapsible-card') || $card.closest('.wcipc-modal').length || $card.is('#wcipc-inc-settings-drawer, #wcipc-inc-studio-card')) {
+				return;
+			}
+			var $head = $card.children('.wcipc-settings-card-head').first();
+			if (!$head.length) {
+				return;
+			}
+
+			var $bodySiblings = $head.nextAll();
+			if (!$bodySiblings.length) {
+				return;
+			}
+
+			var $bodyWrap = $('<div class="wcipc-collapsible-body" style="display:none;"></div>');
+			$bodyWrap.append($bodySiblings);
+			$card.append($bodyWrap);
+			$card.addClass('wcipc-collapsible-card is-collapsed');
+			$head.addClass('wcipc-collapsible-head');
+
+			if (!$head.children('.wcipc-collapsible-head-meta').length) {
+				var $meta = $('<div class="wcipc-collapsible-head-meta"></div>');
+				var $rightControls = $head.children().slice(1);
+				if ($rightControls.length) {
+					$meta.append($rightControls);
+				}
+				$meta.append(toggleBtnHtml);
+				$head.append($meta);
+			}
+		});
+	}
+
+	initCollapsibleAdminSections();
+
 	$(document).on('click', '.wcipc-collapsible-head', function (e) {
-		if ($(e.target).closest('a, input, select, label').length) {
+		var $head = $(this);
+		var $card = $head.closest('.wcipc-collapsible-card');
+		if (!$card.length) return;
+		if ($(e.target).closest('a, input, select, textarea, label, .wcipc-switch, button:not(.wcipc-collapsible-toggle)').length) {
 			return;
 		}
 		if ($(e.target).closest('.wcipc-collapsible-toggle').length) {
 			e.preventDefault();
 		}
-		toggleCollapsibleScriptCard($(this).closest('.wcipc-collapsible-card'));
+		e.stopPropagation();
+		toggleCollapsibleScriptCard($card);
+	});
+
+	// Auto-expand collapsed section smoothly if a user turns ON a card's master toggle switch directly from its header.
+	$(document).on('change', '.wcipc-collapsible-head > .wcipc-collapsible-head-meta input[type="checkbox"]', function () {
+		if ($(this).is(':checked')) {
+			var $card = $(this).closest('.wcipc-collapsible-card');
+			if ($card.hasClass('is-collapsed')) {
+				toggleCollapsibleScriptCard($card, true);
+			}
+		}
 	});
 
 	function activateSubtab(target) {
@@ -1322,87 +1396,171 @@ jQuery(function ($) {
 		);
 	}
 
+	function computeSpRuleDisplayInfo($card) {
+		var scope = $card.find('.wcipc-sp-rule-scope').val() || 'specific_products';
+		if (scope === 'all') {
+			return { title: 'All Products (Global Override)', hasTarget: true, badge: 'Global', badgeCls: 'wcipc-pill--amber' };
+		}
+		if (scope === 'categories') {
+			var catNames = [];
+			$card.find('.wcipc-sp-rule-cats option:selected').each(function () {
+				var txt = $(this).text().replace(/\s*\(\d+\)\s*$/, '').trim();
+				if (txt) catNames.push(txt);
+			});
+			if (!catNames.length) {
+				return { title: 'Select Product Categories First', hasTarget: false, badge: 'No category selected', badgeCls: 'wcipc-pill--amber' };
+			}
+			var catTitle = catNames.length === 1 ? catNames[0] : (catNames[0] + ' (+' + (catNames.length - 1) + (catNames.length - 1 === 1 ? ' category)' : ' categories)'));
+			return { title: catTitle, hasTarget: true, badge: '', badgeCls: '' };
+		}
+
+		var prodNames = [];
+		$card.find('.wcipc-sp-rule-products option:selected').each(function () {
+			var t = $(this).text().trim();
+			if (t) prodNames.push(t);
+		});
+		if (!prodNames.length) {
+			return { title: 'Search & Select Product(s) First', hasTarget: false, badge: 'No product selected', badgeCls: 'wcipc-pill--amber' };
+		}
+		var prodTitle = prodNames.length === 1 ? prodNames[0] : (prodNames[0] + ' (+' + (prodNames.length - 1) + ' more)');
+		return { title: prodTitle, hasTarget: true, badge: '', badgeCls: '' };
+	}
+
+	function syncSpRuleHeaderSummary($card) {
+		if (!$card || !$card.length) return;
+		var info = computeSpRuleDisplayInfo($card);
+		var $title = $card.find('.wcipc-sp-rule-display-title');
+		$title.text(info.title).toggleClass('is-placeholder', !info.hasTarget);
+
+		var $pill = $card.find('.wcipc-sp-rule-status-pill');
+		if (info.badge) {
+			$pill.text(info.badge).attr('class', 'wcipc-pill wcipc-sp-rule-status-pill ' + (info.badgeCls || '')).show();
+		} else {
+			$pill.hide();
+		}
+
+		var fCount = $card.find('tbody tr.wcipc-sp-cf-row').length;
+		$card.find('.wcipc-sp-rule-field-count')
+			.text(fCount + (fCount === 1 ? ' field' : ' fields'))
+			.toggleClass('is-has-code', fCount > 0);
+
+		$card.find('.wcipc-sp-search-first-notice').toggle(!info.hasTarget);
+	}
+
 	function buildSpRuleCardHtml(ruleIdx) {
 		var catOptions = $('#wcipc-sp-cat-options-tpl').html() || '';
 		var ruleId = 'rule_' + (ruleIdx + 1) + '_' + Date.now();
 		var prefix = 'wcipc_sp_product_rules[' + ruleIdx + ']';
+		var bodyId = 'wcipc_sp_rule_body_' + ruleIdx;
 		var defaultSizeRow = buildSpRuleFieldRowHtml(ruleIdx, 0, spRuleFieldPresets.size);
 
 		return (
-			'<div class="wcipc-sp-rule-card" data-rule-idx="' + ruleIdx + '">' +
+			'<div class="wcipc-sp-rule-card wcipc-collapsible-card" data-rule-idx="' + ruleIdx + '">' +
 				'<input type="hidden" class="wcipc-sp-rule-id" name="' + prefix + '[id]" value="' + escapeHtml(ruleId) + '">' +
-				'<div class="wcipc-sp-rule-head">' +
+				'<div class="wcipc-sp-rule-head wcipc-collapsible-head">' +
 					'<div class="wcipc-sp-rule-title-wrap">' +
 						'<label class="wcipc-switch" title="Enable Rule">' +
 							'<input type="checkbox" class="wcipc-sp-live-input wcipc-sp-rule-enabled" name="' + prefix + '[enabled]" value="1" checked="checked">' +
 							'<span class="wcipc-switch-slider"></span>' +
 						'</label>' +
-						'<input type="text" class="wcipc-input wcipc-sp-live-input wcipc-sp-rule-label" name="' + prefix + '[label]" value="Product Rule #' + (ruleIdx + 1) + '" placeholder="e.g. T-Shirts &amp; Hoodies (Size &amp; Color)">' +
+						'<span class="wcipc-sp-rule-display-title is-placeholder">Search &amp; Select Product(s) First</span>' +
+						'<span class="wcipc-pill wcipc-sp-rule-status-pill wcipc-pill--amber">No product selected</span>' +
 					'</div>' +
-					'<div class="wcipc-sp-rule-head-actions">' +
-						'<button type="button" class="wcipc-btn wcipc-btn--secondary wcipc-btn--sm wcipc-sp-rule-quick-add" data-preset="size">+ Size</button>' +
-						'<button type="button" class="wcipc-btn wcipc-btn--secondary wcipc-btn--sm wcipc-sp-rule-quick-add" data-preset="color">+ Color</button>' +
-						'<button type="button" class="wcipc-btn wcipc-btn--secondary wcipc-btn--sm wcipc-sp-rule-quick-add" data-preset="color_note">+ Color Note</button>' +
-						'<button type="button" class="wcipc-btn wcipc-btn--primary wcipc-btn--sm wcipc-sp-rule-quick-add" data-preset="blank">+ Field</button>' +
-						'<button type="button" class="wcipc-btn wcipc-btn--danger-ghost wcipc-btn--sm wcipc-sp-remove-rule">' + escapeHtml(i18n.remove || 'Remove Rule') + '</button>' +
+					'<div class="wcipc-collapsible-head-meta">' +
+						'<span class="wcipc-collapsible-status wcipc-sp-rule-field-count is-has-code">1 field</span>' +
+						'<button type="button" class="wcipc-collapsible-toggle" aria-expanded="true" aria-controls="' + bodyId + '">' +
+							'<span class="wcipc-collapsible-toggle-text">Collapse</span>' +
+							'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>' +
+						'</button>' +
 					'</div>' +
 				'</div>' +
-				'<div class="wcipc-sp-rule-target-bar">' +
-					'<div class="wcipc-sp-rule-scope-col">' +
-						'<label>Apply Fields To</label>' +
-						'<select class="wcipc-select wcipc-sp-rule-scope" name="' + prefix + '[scope]">' +
-							'<option value="specific_products" selected="selected">Specific Product(s) (Recommended)</option>' +
-							'<option value="categories">Specific Product Categories</option>' +
-							'<option value="all">All Products (Global Override)</option>' +
-						'</select>' +
+				'<div id="' + bodyId + '" class="wcipc-sp-rule-body wcipc-collapsible-body">' +
+					'<div class="wcipc-sp-search-first-notice">' +
+						'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>' +
+						'<span>Step 1: Search for a target product (by Name, SKU, or ID) or paste Product ID(s) first before adding fields below.</span>' +
 					'</div>' +
-					'<div class="wcipc-sp-rule-target-panel" data-scope-panel="specific_products">' +
-						'<label>Select Products (search by Name, SKU, or Product ID)</label>' +
-						'<select class="wc-product-search wcipc-sp-rule-products" multiple="multiple" style="width:100%;" name="' + prefix + '[product_ids][]" data-placeholder="Search for products by name, SKU, or ID…" data-action="woocommerce_json_search_products"></select>' +
-						'<div class="wcipc-sp-id-quick-row">' +
-							'<input type="text" class="wcipc-input wcipc-sp-id-quick-input" placeholder="Or quickly paste Product IDs (e.g. 101, 205, 310)">' +
-							'<button type="button" class="wcipc-btn wcipc-btn--secondary wcipc-btn--sm wcipc-sp-id-quick-add">Add IDs</button>' +
+					'<div class="wcipc-sp-rule-target-bar">' +
+						'<div class="wcipc-sp-rule-scope-col">' +
+							'<label>Apply Fields To</label>' +
+							'<select class="wcipc-select wcipc-sp-rule-scope" name="' + prefix + '[scope]">' +
+								'<option value="specific_products" selected="selected">Specific Product(s) (Recommended)</option>' +
+								'<option value="categories">Specific Product Categories</option>' +
+								'<option value="all">All Products (Global Override)</option>' +
+							'</select>' +
+							'<div style="margin-top:10px;">' +
+								'<label>Optional Note / Group Name</label>' +
+								'<input type="text" class="wcipc-input wcipc-sp-live-input wcipc-sp-rule-label" name="' + prefix + '[label]" value="" placeholder="e.g. Summer Drop / Trouser">' +
+							'</div>' +
+						'</div>' +
+						'<div class="wcipc-sp-rule-target-panel" data-scope-panel="specific_products">' +
+							'<label>Search Target Product(s) First (Name, SKU, or Product ID)</label>' +
+							'<select class="wc-product-search wcipc-sp-rule-products" multiple="multiple" style="width:100%;" name="' + prefix + '[product_ids][]" data-placeholder="Search for a product first by name, SKU, or ID…" data-action="woocommerce_json_search_products"></select>' +
+							'<div class="wcipc-sp-id-quick-row">' +
+								'<input type="text" class="wcipc-input wcipc-sp-id-quick-input" placeholder="Or quickly paste Product IDs (e.g. 101, 205, 310)">' +
+								'<button type="button" class="wcipc-btn wcipc-btn--secondary wcipc-btn--sm wcipc-sp-id-quick-add">Add IDs</button>' +
+							'</div>' +
+						'</div>' +
+						'<div class="wcipc-sp-rule-target-panel" data-scope-panel="categories" style="display:none;">' +
+							'<label>Select Product Categories First</label>' +
+							'<select class="wc-enhanced-select wcipc-sp-rule-cats" multiple="multiple" style="width:100%;" name="' + prefix + '[category_ids][]" data-placeholder="Select categories…">' + catOptions + '</select>' +
+						'</div>' +
+						'<div class="wcipc-sp-rule-target-panel" data-scope-panel="all" style="display:none;">' +
+							'<p class="wcipc-help" style="margin:6px 0 0;color:#b45309;">This rule applies to ALL WooCommerce products. Switch to Specific Product(s) or Categories to target specific items.</p>' +
 						'</div>' +
 					'</div>' +
-					'<div class="wcipc-sp-rule-target-panel" data-scope-panel="categories" style="display:none;">' +
-						'<label>Select Product Categories</label>' +
-						'<select class="wc-enhanced-select wcipc-sp-rule-cats" multiple="multiple" style="width:100%;" name="' + prefix + '[category_ids][]" data-placeholder="Select categories…">' + catOptions + '</select>' +
+					'<div class="wcipc-sp-rule-fields-toolbar">' +
+						'<strong>Step 2: Configure Size, Color &amp; Custom Fields</strong>' +
+						'<div class="wcipc-sp-rule-head-actions">' +
+							'<button type="button" class="wcipc-btn wcipc-btn--secondary wcipc-btn--sm wcipc-sp-rule-quick-add" data-preset="size">+ Size</button>' +
+							'<button type="button" class="wcipc-btn wcipc-btn--secondary wcipc-btn--sm wcipc-sp-rule-quick-add" data-preset="color">+ Color</button>' +
+							'<button type="button" class="wcipc-btn wcipc-btn--secondary wcipc-btn--sm wcipc-sp-rule-quick-add" data-preset="color_note">+ Color Note</button>' +
+							'<button type="button" class="wcipc-btn wcipc-btn--primary wcipc-btn--sm wcipc-sp-rule-quick-add" data-preset="blank">+ Field</button>' +
+							'<button type="button" class="wcipc-btn wcipc-btn--danger-ghost wcipc-btn--sm wcipc-sp-remove-rule">' + escapeHtml(i18n.remove || 'Remove Rule') + '</button>' +
+						'</div>' +
 					'</div>' +
-					'<div class="wcipc-sp-rule-target-panel" data-scope-panel="all" style="display:none;">' +
-						'<p class="wcipc-help" style="margin:6px 0 0;color:#b45309;">This rule applies to ALL WooCommerce products. Switch to Specific Product(s) or Categories to target specific items.</p>' +
+					'<div class="wcipc-inner-table-box" style="margin-bottom:0;">' +
+						'<table class="wcipc-table wcipc-table-sm wcipc-sp-rule-fields-table">' +
+							'<thead><tr>' +
+								'<th style="width:36px;text-align:center;"></th>' +
+								'<th style="width:165px;">Label</th>' +
+								'<th style="width:160px;">Field Type</th>' +
+								'<th>Options / Default Value / CRM Key</th>' +
+								'<th style="width:76px;text-align:center;">Required</th>' +
+								'<th style="width:116px;">Width</th>' +
+								'<th style="width:74px;">Order</th>' +
+								'<th style="width:84px;">Action</th>' +
+							'</tr></thead>' +
+							'<tbody class="wcipc-sortable-tbody" data-sort-type="sp_rule_fields">' + defaultSizeRow + '</tbody>' +
+						'</table>' +
 					'</div>' +
-				'</div>' +
-				'<div class="wcipc-inner-table-box" style="margin-bottom:0;">' +
-					'<table class="wcipc-table wcipc-table-sm wcipc-sp-rule-fields-table">' +
-						'<thead><tr>' +
-							'<th style="width:36px;text-align:center;"></th>' +
-							'<th style="width:165px;">Label</th>' +
-							'<th style="width:160px;">Field Type</th>' +
-							'<th>Options / Default Value / CRM Key</th>' +
-							'<th style="width:76px;text-align:center;">Required</th>' +
-							'<th style="width:116px;">Width</th>' +
-							'<th style="width:74px;">Order</th>' +
-							'<th style="width:84px;">Action</th>' +
-						'</tr></thead>' +
-						'<tbody class="wcipc-sortable-tbody" data-sort-type="sp_rule_fields">' + defaultSizeRow + '</tbody>' +
-					'</table>' +
 				'</div>' +
 			'</div>'
 		);
 	}
 
 	$('#wcipc-sp-add-rule-btn').on('click', function () {
+		var $parentCard = $('#wcipc-sp-product-rules');
+		if ($parentCard.hasClass('is-collapsed')) {
+			toggleCollapsibleScriptCard($parentCard, true);
+		}
 		var $container = $('#wcipc-sp-rules-container');
 		if (!$container.length) return;
 		var ruleIdx = parseInt($container.attr('data-next-rule-idx') || '0', 10);
 		$container.attr('data-next-rule-idx', ruleIdx + 1);
 		$container.find('.wcipc-sp-rules-empty').remove();
-		$container.append(buildSpRuleCardHtml(ruleIdx));
+		var $newRule = $(buildSpRuleCardHtml(ruleIdx));
+		$container.append($newRule);
 		$(document.body).trigger('wc-enhanced-select-init');
 		initSortableTables();
 		updateSpPreview();
 		markDirty(document.getElementById('wcipc-sp-settings-form'));
-		showToast('New product-specific field rule added — choose target products or IDs and save.');
+		showToast('Search for a product first, then customize its Size & Color fields.');
+		setTimeout(function () {
+			var $searchField = $newRule.find('.select2-search__field').first();
+			if ($searchField.length) {
+				$searchField.trigger('focus');
+			}
+		}, 120);
 	});
 
 	$(document).on('click', '.wcipc-sp-rule-quick-add', function () {
@@ -1414,6 +1572,7 @@ jQuery(function ($) {
 		var nextFieldIdx = $tbody.find('tr.wcipc-sp-cf-row').length;
 		$tbody.append(buildSpRuleFieldRowHtml(ruleIdx, nextFieldIdx, preset));
 		reindexSpRuleFieldRows($card, false);
+		syncSpRuleHeaderSummary($card);
 		updateSpPreview();
 		markDirty(document.getElementById('wcipc-sp-settings-form'));
 	});
@@ -1429,12 +1588,21 @@ jQuery(function ($) {
 		markDirty(document.getElementById('wcipc-sp-settings-form'));
 	});
 
+	$(document).on('change', '.wcipc-sp-rule-products, .wcipc-sp-rule-cats', function () {
+		var $card = $(this).closest('.wcipc-sp-rule-card');
+		syncSpRuleHeaderSummary($card);
+		updateSpPreview();
+		markDirty(document.getElementById('wcipc-sp-settings-form'));
+	});
+
 	$(document).on('change', '.wcipc-sp-rule-scope', function () {
 		var $card = $(this).closest('.wcipc-sp-rule-card');
 		var val = $(this).val();
 		$card.find('[data-scope-panel]').hide();
 		$card.find('[data-scope-panel="' + val + '"]').show();
 		$(document.body).trigger('wc-enhanced-select-init');
+		syncSpRuleHeaderSummary($card);
+		updateSpPreview();
 		markDirty(document.getElementById('wcipc-sp-settings-form'));
 	});
 
@@ -1503,6 +1671,7 @@ jQuery(function ($) {
 		$(this).closest('tr').remove();
 		if ($card.length) {
 			reindexSpRuleFieldRows($card, false);
+			syncSpRuleHeaderSummary($card);
 		}
 		updateSpPreview();
 		markDirty(document.getElementById('wcipc-sp-settings-form'));
@@ -1561,9 +1730,9 @@ jQuery(function ($) {
 				if (!$rc.find('.wcipc-sp-rule-enabled').is(':checked')) return;
 				var rIdx = String($rc.attr('data-rule-idx'));
 				if (!firstEnabledIdx) firstEnabledIdx = rIdx;
-				var rLbl = ($rc.find('.wcipc-sp-rule-label').val() || '').trim() || ('Rule #' + (parseInt(rIdx, 10) + 1));
+				var rInfo = computeSpRuleDisplayInfo($rc);
 				var fCnt = $rc.find('tbody tr.wcipc-sp-cf-row').length;
-				optsHtml += '<option value="' + escapeHtml(rIdx) + '">Preview Rule: ' + escapeHtml(rLbl) + ' (' + fCnt + ')</option>';
+				optsHtml += '<option value="' + escapeHtml(rIdx) + '">Preview: ' + escapeHtml(rInfo.title) + ' (' + fCnt + ')</option>';
 			});
 			$ruleSel.html(optsHtml);
 			if (selectedRuleVal && $ruleSel.find('option[value="' + selectedRuleVal + '"]').length) {

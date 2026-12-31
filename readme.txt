@@ -6,7 +6,7 @@ Tested up to: 6.7
 Requires PHP: 7.4
 WC requires at least: 7.0
 WC tested up to: 9.6
-Stable tag: 1.5.1
+Stable tag: 1.5.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -46,6 +46,11 @@ All-in-one WooCommerce conversion funnel & visual slider studio: one-page instan
 3. Activate **FunnelCrafts** and open **FunnelCrafts** from the WordPress admin sidebar.
 
 == Changelog ==
+
+= 1.5.2 =
+* Collapsible Product Field Rules: each product-specific Size/Color rule now collapses by default with the assigned Product Name(s) right in the rule header, plus a guided Step 1 prompt to search/assign target product(s) or IDs first.
+* Collapsible Admin Sections Across All Panels: every settings card section across Offer Funnels, Product Checkout, Catalog, Pixel Setup, Header & Footer Scripts, and Protection now collapses by default with instant Expand/Collapse controls and automatic Select2/CodeMirror/Slider Preview refresh.
+* Checkout Speed Optimization: eliminated WooCommerce jQuery blockUI fade/freeze overlays, added instant 0ms optimistic totals & card highlight previews on product swaps, upsell checkboxes, and delivery method clicks, added O(1) session cart skip on shipping changes, single-batch product priming, and incremental cart delta updates for upsells.
 
 = 1.5.1 =
 * Removed the per-product WooCommerce Edit Product FunnelCrafts Fields tab, panel hooks, and post meta hooks to avoid conflicts with default WooCommerce product editing features.

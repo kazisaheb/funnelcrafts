@@ -571,10 +571,21 @@ body.wcipc-layout-1col #custom-direct-checkout-wrapper form.checkout.woocommerce
 	}
 }
 
-/* Smooth loading opacity during single-request product swap */
+/* Remove jQuery blockUI fade/freeze lag during fast interactive updates while keeping subtle feedback */
+.wcipc-custom-checkout-active .blockUI.blockOverlay,
+.wcipc-custom-checkout-active .blockUI.blockMsg,
+#custom-direct-checkout-wrapper .blockUI.blockOverlay,
+#custom-direct-checkout-wrapper .blockUI.blockMsg {
+	display: none !important;
+	opacity: 0 !important;
+	pointer-events: none !important;
+	transition: none !important;
+}
+
+/* Smooth non-blocking loading feedback during single-request product/upsell/shipping sync */
 #order_review.wcipc-is-updating .woocommerce-checkout-review-order-table {
-	opacity: 0.55;
-	transition: opacity 0.15s ease;
+	opacity: 0.72;
+	transition: opacity 0.1s ease;
 }
 
 /* ==========================================================================

@@ -964,6 +964,20 @@ class WCIPC_Frontend {
 		list( $safe_main, $safe_upsells ) = $this->enforce_offer_allowlist( $offer_id, $selected_id, $upsell_ids );
 
 		if ( $safe_main > 0 ) {
+			// O(1) instant skip when only delivery location / shipping method or billing input changed.
+			$desired_spec  = $safe_main . '|' . implode( ',', $safe_upsells );
+			$expected_cnt  = 1 + count( $safe_upsells );
+			$session_spec  = ( function_exists( 'WC' ) && WC()->session ) ? (string) WC()->session->get( 'wcipc_active_cart_spec', '' ) : '';
+			$cart_match_ok = (
+				'' !== $session_spec &&
+				$desired_spec === $session_spec &&
+				function_exists( 'WC' ) &&
+				WC()->cart &&
+				count( WC()->cart->get_cart() ) === $expected_cnt
+			);
+			if ( $cart_match_ok ) {
+				return;
+			}
 			$this->sync_offer_cart( $safe_main, $safe_upsells, false );
 		}
 	}
@@ -1312,8 +1326,9 @@ class WCIPC_Frontend {
 					$badge_text = isset( $badges[ $index ] ) ? $badges[ $index ] : '';
 					$image_id   = $product->get_image_id();
 					$image_url  = $image_id ? wp_get_attachment_image_url( $image_id, $wp_img_key ) : wc_placeholder_img_src( $wp_img_key );
+					$price_num  = wc_get_price_to_display( $product );
 					?>
-					<label class="product-option-card <?php echo $is_checked ? 'is-selected' : ''; ?>">
+					<label class="product-option-card <?php echo $is_checked ? 'is-selected' : ''; ?>" data-price-num="<?php echo esc_attr( '' !== (string) $price_num ? floatval( $price_num ) : 0 ); ?>">
 						<?php if ( ! empty( $badge_text ) ) : ?>
 							<span class="product-option-badge"><?php echo esc_html( $badge_text ); ?></span>
 						<?php endif; ?>
@@ -1391,8 +1406,9 @@ class WCIPC_Frontend {
 					$badge_text = isset( $upsell_badges[ $index ] ) ? $upsell_badges[ $index ] : '';
 					$image_id   = $product->get_image_id();
 					$image_url  = $image_id ? wp_get_attachment_image_url( $image_id, $upsell_wp_img_key ) : wc_placeholder_img_src( $upsell_wp_img_key );
+					$price_num  = wc_get_price_to_display( $product );
 					?>
-					<label class="product-option-card wcipc-upsell-card">
+					<label class="product-option-card wcipc-upsell-card" data-price-num="<?php echo esc_attr( '' !== (string) $price_num ? floatval( $price_num ) : 0 ); ?>">
 						<?php if ( ! empty( $badge_text ) ) : ?>
 							<span class="product-option-badge"><?php echo esc_html( $badge_text ); ?></span>
 						<?php endif; ?>
@@ -1517,16 +1533,24 @@ class WCIPC_Frontend {
 			wc_load_cart();
 		}
 
+		// Prime all target product posts + meta in ONE query before tuple resolution.
+		$clean_upsell_ids = array_values( array_unique( array_filter( array_map( 'intval', $upsell_ids ) ) ) );
+		$prime_ids        = array_values( array_unique( array_filter( array_merge( array( intval( $main_id ) ), $clean_upsell_ids ) ) ) );
+		if ( ! empty( $prime_ids ) && function_exists( '_prime_post_caches' ) ) {
+			_prime_post_caches( $prime_ids, false, true );
+		}
+
 		$main_tuple = $this->resolve_cart_item_tuple( $main_id, $main_product );
 		if ( ! $main_tuple ) {
 			return false;
 		}
 
-		$tuples    = array( $main_tuple );
-		$seen_keys = array( $main_tuple['product_id'] . ':' . $main_tuple['variation_id'] => true );
+		$tuples        = array( $main_tuple );
+		$main_sig      = $main_tuple['product_id'] . ':' . $main_tuple['variation_id'];
+		$seen_keys     = array( $main_sig => true );
+		$upsell_tuples = array();
 
-		foreach ( $upsell_ids as $uid ) {
-			$uid = intval( $uid );
+		foreach ( $clean_upsell_ids as $uid ) {
 			if ( $uid <= 0 ) {
 				continue;
 			}
@@ -1538,11 +1562,17 @@ class WCIPC_Frontend {
 			if ( isset( $seen_keys[ $sig ] ) ) {
 				continue;
 			}
-			$seen_keys[ $sig ] = true;
-			$tuples[]          = $u_tuple;
+			$seen_keys[ $sig ]     = true;
+			$upsell_tuples[ $sig ] = $u_tuple;
+			$tuples[]              = $u_tuple;
 		}
 
+		$cart_spec = intval( $main_id ) . '|' . implode( ',', $clean_upsell_ids );
+
 		if ( $this->is_cart_matching_tuples( $tuples ) ) {
+			if ( WC()->session ) {
+				WC()->session->set( 'wcipc_active_cart_spec', $cart_spec );
+			}
 			return true;
 		}
 
@@ -1560,13 +1590,44 @@ class WCIPC_Frontend {
 		}
 
 		// Suppress intermediate total recalculations & repeated session writes during multi-item cart swap.
-		$suppressed_calc = remove_action( 'woocommerce_add_to_cart', array( WC()->cart, 'calculate_totals' ), 20 );
-		$suppressed_sess = remove_action( 'woocommerce_add_to_cart', array( WC()->cart, 'maybe_set_cart_cookies' ), 10 );
+		$suppressed_calc   = remove_action( 'woocommerce_add_to_cart', array( WC()->cart, 'calculate_totals' ), 20 );
+		$suppressed_sess   = remove_action( 'woocommerce_add_to_cart', array( WC()->cart, 'maybe_set_cart_cookies' ), 10 );
+		$suppressed_rmcalc = remove_action( 'woocommerce_cart_item_removed', array( WC()->cart, 'calculate_totals' ), 20 );
 
-		WC()->cart->empty_cart( false );
+		// Incremental delta sync when the main product stays identical (fast upsell add/remove without tearing down cart).
+		$cur_cart       = WC()->cart->get_cart();
+		$first_item     = ! empty( $cur_cart ) ? reset( $cur_cart ) : null;
+		$main_in_place  = (
+			is_array( $first_item ) &&
+			intval( $first_item['product_id'] ?? 0 ) === intval( $main_tuple['product_id'] ) &&
+			intval( $first_item['variation_id'] ?? 0 ) === intval( $main_tuple['variation_id'] ) &&
+			1 === intval( $first_item['quantity'] ?? 0 )
+		);
 
-		foreach ( $tuples as $t ) {
-			WC()->cart->add_to_cart( $t['product_id'], 1, $t['variation_id'], $t['attributes'] );
+		if ( $main_in_place ) {
+			$first_key     = key( $cur_cart );
+			$kept_upsells  = array();
+			foreach ( $cur_cart as $c_key => $c_item ) {
+				if ( $c_key === $first_key ) {
+					continue;
+				}
+				$c_sig = intval( $c_item['product_id'] ?? 0 ) . ':' . intval( $c_item['variation_id'] ?? 0 );
+				if ( isset( $upsell_tuples[ $c_sig ] ) && 1 === intval( $c_item['quantity'] ?? 0 ) && ! isset( $kept_upsells[ $c_sig ] ) ) {
+					$kept_upsells[ $c_sig ] = true;
+				} else {
+					WC()->cart->remove_cart_item( $c_key );
+				}
+			}
+			foreach ( $upsell_tuples as $u_sig => $u_tuple ) {
+				if ( ! isset( $kept_upsells[ $u_sig ] ) ) {
+					WC()->cart->add_to_cart( $u_tuple['product_id'], 1, $u_tuple['variation_id'], $u_tuple['attributes'] );
+				}
+			}
+		} else {
+			WC()->cart->empty_cart( false );
+			foreach ( $tuples as $t ) {
+				WC()->cart->add_to_cart( $t['product_id'], 1, $t['variation_id'], $t['attributes'] );
+			}
 		}
 
 		if ( $suppressed_calc ) {
@@ -1574,6 +1635,13 @@ class WCIPC_Frontend {
 		}
 		if ( $suppressed_sess ) {
 			add_action( 'woocommerce_add_to_cart', array( WC()->cart, 'maybe_set_cart_cookies' ), 10, 0 );
+		}
+		if ( $suppressed_rmcalc ) {
+			add_action( 'woocommerce_cart_item_removed', array( WC()->cart, 'calculate_totals' ), 20, 0 );
+		}
+
+		if ( WC()->session ) {
+			WC()->session->set( 'wcipc_active_cart_spec', $cart_spec );
 		}
 
 		if ( $recalculate ) {
