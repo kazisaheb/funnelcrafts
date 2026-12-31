@@ -1,5 +1,9 @@
 # FunnelCrafts Changelog
 
+## 1.5.1
+- Removed the per-product WooCommerce Edit Product FunnelCrafts Fields tab, panel hooks, and post meta hooks to avoid conflicts with default WooCommerce product editing features.
+- Retained full Rule-Based Targeting inside FunnelCrafts -> Product Checkout Card 3 (assign Size, Color & Custom Selections via Product Search, quick Product IDs entry, or Product Categories).
+
 ## 1.5.0
 - Product-Specific Additional Fields (Size, Color & Custom Selections): assign Size/Color rules by searching products, quick-pasting Product IDs, selecting Product Categories, or editing per-product directly under WooCommerce -> Edit Product -> FunnelCrafts Fields (no forced global fields).
 - Desktop 1-Column / 2-Column Checkout Form View: choose 1 Column or 2 Columns on desktop in both Offer Funnels and Product/Catalog Direct Checkout; in 2 Columns mode, Upsell products automatically display in the Left Column under Billing Details while mobile always stays 1 column.

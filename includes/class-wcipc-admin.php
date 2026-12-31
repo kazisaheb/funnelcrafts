@@ -3695,7 +3695,7 @@ class WCIPC_Admin {
 										<div>
 											<h3><?php esc_html_e( 'Additional Fields (Size, Color & Custom Selections — Product-Specific)', 'funnelcrafts' ); ?></h3>
 											<p>
-												<?php esc_html_e( 'Assign Size, Color, or Custom Selection fields ONLY to specific products (by searching Name/SKU, entering Product IDs, or picking Categories) — never globally across your store. You can also add per-product fields under WooCommerce → Edit Product → FunnelCrafts Fields.', 'funnelcrafts' ); ?>
+												<?php esc_html_e( 'Assign Size, Color, or Custom Selection fields ONLY to specific products (by searching Name/SKU, entering Product IDs, or picking Categories) — never globally across your store.', 'funnelcrafts' ); ?>
 											</p>
 										</div>
 										<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -3726,37 +3726,6 @@ class WCIPC_Admin {
 												<?php endforeach; ?>
 											<?php endif; ?>
 										</div>
-
-										<?php
-										$direct_prod_ids = get_posts(
-											array(
-												'post_type'      => 'product',
-												'post_status'    => array( 'publish', 'draft', 'private' ),
-												'posts_per_page' => 40,
-												'fields'         => 'ids',
-												'no_found_rows'  => true,
-												'meta_key'       => '_wcipc_sp_custom_fields',
-											)
-										);
-										if ( ! empty( $direct_prod_ids ) ) :
-											?>
-											<div class="wcipc-sp-direct-meta-summary">
-												<strong><?php esc_html_e( 'Products with direct per-product fields (Edit Product → FunnelCrafts Fields):', 'funnelcrafts' ); ?></strong>
-												<div class="wcipc-sp-direct-meta-chips">
-													<?php
-													foreach ( $direct_prod_ids as $dpid ) :
-														$dfields = WCIPC_Single_Product::get_product_own_custom_fields( $dpid );
-														if ( empty( $dfields ) ) {
-															continue;
-														}
-														?>
-														<a href="<?php echo esc_url( get_edit_post_link( $dpid ) ); ?>" class="wcipc-sp-meta-chip" target="_blank" rel="noopener">
-															#<?php echo intval( $dpid ); ?> <?php echo esc_html( get_the_title( $dpid ) ); ?> (<?php echo intval( count( $dfields ) ); ?>)
-														</a>
-													<?php endforeach; ?>
-												</div>
-											</div>
-										<?php endif; ?>
 
 										<p class="wcipc-help" style="margin-top:12px;">
 											<?php esc_html_e( 'Tip: Set both Size and Color to "Half Width" so they appear side-by-side cleanly on desktop, and enter comma-separated options like S, M, L, XL or ব্ল্যাক, স্কিন, ব্রাউন. Size, Color, and Color Note fields automatically sync to Dizara Order Sync API / SafeCommerce CRM.', 'funnelcrafts' ); ?>
