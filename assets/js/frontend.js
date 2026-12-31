@@ -30,55 +30,7 @@ jQuery(function ($) {
 				$radio.prop('checked', true).trigger('change');
 			}
 		}
-		// SwiftSlide Product Gallery Media Slider: sync WooCommerce variable product variation image changes smoothly
-	if ($('.wcipc-swiftslide-product-gallery .swiftslide-root').length && $('form.variations_form').length) {
-		var $spSliderRoot = $('.wcipc-swiftslide-product-gallery .swiftslide-root').first();
-
-		$('form.variations_form').on('found_variation', function (event, variation) {
-			if (!variation || !$spSliderRoot.length) return;
-			var rootEl = $spSliderRoot[0];
-			var inst = rootEl._swiftslideInstance;
-			if (!inst) return;
-
-			var targetAttId = variation.image_id ? String(variation.image_id) : '';
-			if (targetAttId) {
-				var $matched = $spSliderRoot.find('.swiftslide-slide:not(.is-clone)[data-attachment-id="' + targetAttId + '"]').first();
-				if ($matched.length) {
-					var slideIdx = parseInt($matched.attr('data-slide-index'), 10);
-					if (!isNaN(slideIdx)) {
-						inst.goToReal(slideIdx);
-						return;
-					}
-				}
-			}
-
-			var varImgUrl = (variation.image && (variation.image.full_src || variation.image.src)) ? (variation.image.full_src || variation.image.src) : '';
-			if (varImgUrl) {
-				var $firstImgs = $spSliderRoot.find('.swiftslide-slide[data-slide-index="0"] img.swiftslide-img');
-				$firstImgs.each(function () {
-					if (!this.getAttribute('data-orig-src')) {
-						this.setAttribute('data-orig-src', this.getAttribute('src') || '');
-					}
-					this.setAttribute('src', varImgUrl);
-				});
-				inst.goToReal(0);
-			}
-		});
-
-		$('form.variations_form').on('reset_data', function () {
-			if (!$spSliderRoot.length) return;
-			var rootEl = $spSliderRoot[0];
-			var inst = rootEl._swiftslideInstance;
-			$spSliderRoot.find('.swiftslide-slide[data-slide-index="0"] img.swiftslide-img[data-orig-src]').each(function () {
-				this.setAttribute('src', this.getAttribute('data-orig-src'));
-			});
-			if (inst) {
-				inst.goToReal(0);
-			}
-		});
-	}
-
-	syncShippingCardState();
+		syncShippingCardState();
 	});
 
 	$(document).on('change', 'input.shipping_method', syncShippingCardState);
@@ -120,55 +72,7 @@ jQuery(function ($) {
 	// Sync shipping card highlight and remove subtle loading state after WooCommerce refreshes order review.
 	$(document.body).on('updated_checkout checkout_error', function () {
 		$('#order_review').removeClass('wcipc-is-updating');
-		// SwiftSlide Product Gallery Media Slider: sync WooCommerce variable product variation image changes smoothly
-	if ($('.wcipc-swiftslide-product-gallery .swiftslide-root').length && $('form.variations_form').length) {
-		var $spSliderRoot = $('.wcipc-swiftslide-product-gallery .swiftslide-root').first();
-
-		$('form.variations_form').on('found_variation', function (event, variation) {
-			if (!variation || !$spSliderRoot.length) return;
-			var rootEl = $spSliderRoot[0];
-			var inst = rootEl._swiftslideInstance;
-			if (!inst) return;
-
-			var targetAttId = variation.image_id ? String(variation.image_id) : '';
-			if (targetAttId) {
-				var $matched = $spSliderRoot.find('.swiftslide-slide:not(.is-clone)[data-attachment-id="' + targetAttId + '"]').first();
-				if ($matched.length) {
-					var slideIdx = parseInt($matched.attr('data-slide-index'), 10);
-					if (!isNaN(slideIdx)) {
-						inst.goToReal(slideIdx);
-						return;
-					}
-				}
-			}
-
-			var varImgUrl = (variation.image && (variation.image.full_src || variation.image.src)) ? (variation.image.full_src || variation.image.src) : '';
-			if (varImgUrl) {
-				var $firstImgs = $spSliderRoot.find('.swiftslide-slide[data-slide-index="0"] img.swiftslide-img');
-				$firstImgs.each(function () {
-					if (!this.getAttribute('data-orig-src')) {
-						this.setAttribute('data-orig-src', this.getAttribute('src') || '');
-					}
-					this.setAttribute('src', varImgUrl);
-				});
-				inst.goToReal(0);
-			}
-		});
-
-		$('form.variations_form').on('reset_data', function () {
-			if (!$spSliderRoot.length) return;
-			var rootEl = $spSliderRoot[0];
-			var inst = rootEl._swiftslideInstance;
-			$spSliderRoot.find('.swiftslide-slide[data-slide-index="0"] img.swiftslide-img[data-orig-src]').each(function () {
-				this.setAttribute('src', this.getAttribute('data-orig-src'));
-			});
-			if (inst) {
-				inst.goToReal(0);
-			}
-		});
-	}
-
-	syncShippingCardState();
+		syncShippingCardState();
 	});
 
 	// Visual highlight toggle for custom Radio with Icons field cards.

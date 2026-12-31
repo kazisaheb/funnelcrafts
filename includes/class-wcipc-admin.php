@@ -26,6 +26,7 @@ class WCIPC_Admin {
 		add_action( 'admin_post_wcipc_create_offer_page', array( $this, 'create_and_edit_offer_page' ) );
 		add_action( 'admin_post_wcipc_create_thankyou_page', array( $this, 'create_and_edit_thankyou_page' ) );
 		add_action( 'wp_ajax_wcipc_get_product_thumb', array( $this, 'ajax_get_product_thumb' ) );
+		add_action( 'wp_ajax_wcipc_resolve_product_ids', array( $this, 'ajax_resolve_product_ids' ) );
 	}
 
 	/**
@@ -306,6 +307,7 @@ class WCIPC_Admin {
 				'cancel'            => __( 'Cancel', 'funnelcrafts' ),
 				'ajaxUrl'           => admin_url( 'admin-ajax.php' ),
 				'thumbNonce'        => wp_create_nonce( 'wcipc_prod_thumb_nonce' ),
+				'prodResolveNonce'  => wp_create_nonce( 'wcipc_resolve_product_ids_nonce' ),
 				'incNonce'          => wp_create_nonce( 'wcipc_incomplete_admin_nonce' ),
 				'testPixelNonce'    => wp_create_nonce( 'wcipc_test_pixel_nonce' ),
 				'placeholderImg'    => function_exists( 'wc_placeholder_img_src' ) ? wc_placeholder_img_src( 'thumbnail' ) : '',
@@ -355,6 +357,42 @@ class WCIPC_Admin {
 			}
 		}
 		wp_send_json_success( array( 'url' => esc_url_raw( $url ) ) );
+	}
+
+	/**
+	 * Resolve comma/space-separated Product IDs for quick Product-Specific Rule assignment.
+	 */
+	public function ajax_resolve_product_ids() {
+		check_ajax_referer( 'wcipc_resolve_product_ids_nonce', 'nonce' );
+		if ( ! current_user_can( 'manage_woocommerce' ) ) {
+			wp_send_json_error( array( 'message' => __( 'Unauthorized request.', 'funnelcrafts' ) ), 403 );
+		}
+
+		$raw_ids = isset( $_POST['ids'] ) ? sanitize_text_field( wp_unslash( $_POST['ids'] ) ) : '';
+		$tokens  = preg_split( '/[\s,;]+/', trim( $raw_ids ) );
+		$ids     = array_values( array_unique( array_filter( array_map( 'absint', (array) $tokens ) ) ) );
+
+		$found   = array();
+		$missing = array();
+
+		foreach ( array_slice( $ids, 0, 50 ) as $pid ) {
+			$prod = wc_get_product( $pid );
+			if ( $prod && 'trash' !== $prod->get_status() ) {
+				$found[] = array(
+					'id'    => $pid,
+					'label' => wp_strip_all_tags( $prod->get_formatted_name() ),
+				);
+			} else {
+				$missing[] = $pid;
+			}
+		}
+
+		wp_send_json_success(
+			array(
+				'products' => $found,
+				'missing'  => $missing,
+			)
+		);
 	}
 
 	public function save_offer() {
@@ -959,6 +997,24 @@ class WCIPC_Admin {
 								</span>
 							</label>
 						</div>
+
+						<?php $cf_form_cols = ( isset( $cf_settings['form_columns'] ) && '2' === strval( $cf_settings['form_columns'] ) ) ? '2' : '1'; ?>
+						<div class="wcipc-field" style="margin-top:16px;">
+							<label><?php esc_html_e( 'Desktop Form Column View (Mobile is always 1 column)', 'funnelcrafts' ); ?></label>
+							<div class="wcipc-layout-picker wcipc-cols-picker">
+								<label class="wcipc-layout-opt<?php echo '1' === $cf_form_cols ? ' is-active' : ''; ?>">
+									<input type="radio" name="wcipc_form_columns" value="1" <?php checked( $cf_form_cols, '1' ); ?>>
+									<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><line x1="8" y1="10" x2="16" y2="10"/><line x1="8" y1="14" x2="16" y2="14"/></svg>
+									<span><?php esc_html_e( '1 Column (Stacked)', 'funnelcrafts' ); ?></span>
+								</label>
+								<label class="wcipc-layout-opt<?php echo '2' === $cf_form_cols ? ' is-active' : ''; ?>">
+									<input type="radio" name="wcipc_form_columns" value="2" <?php checked( $cf_form_cols, '2' ); ?>>
+									<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="8" height="16" rx="1.5"/><rect x="13" y="4" width="8" height="16" rx="1.5"/></svg>
+									<span><?php esc_html_e( '2 Columns (Upsells in Left Column)', 'funnelcrafts' ); ?></span>
+								</label>
+							</div>
+							<p class="wcipc-help"><?php esc_html_e( 'In 2 Columns desktop view, Billing Details + any Upsell products render in the Left Column and Order Summary + Button render in the Right Column. Mobile screens always stack into 1 column.', 'funnelcrafts' ); ?></p>
+						</div>
 					</div>
 				</div>
 
@@ -1472,6 +1528,11 @@ class WCIPC_Admin {
 										'show_dots'      => array( __( 'Pagination Dots', 'funnelcrafts' ), __( 'Show clickable indicator dots below slider', 'funnelcrafts' ) ),
 										'keyboard_nav'   => array( __( 'Keyboard Arrow Keys', 'funnelcrafts' ), __( 'Allow navigating slides with Left / Right keys', 'funnelcrafts' ) ),
 									);
+									if ( 'product' === $context ) {
+										$gs_toggles = array(
+											'zoom' => array( __( 'Zoom In / Out on Product Gallery & Slider', 'funnelcrafts' ), __( 'Hover-follow zoom + floating Zoom In/Out lightbox (works on slider & standard galleries)', 'funnelcrafts' ) ),
+										) + $gs_toggles;
+									}
 									foreach ( $gs_toggles as $t_key => $t_copy ) :
 										$opt_key = 'gallery_' . $t_key;
 										?>
@@ -3353,7 +3414,18 @@ class WCIPC_Admin {
 						// ========================================================
 						$sp             = WCIPC_Single_Product::get_settings();
 						$sp_billing     = $sp['billing_fields'];
-						$sp_custom      = $sp['custom_fields'];
+						$sp_rules       = isset( $sp['product_rules'] ) && is_array( $sp['product_rules'] ) ? $sp['product_rules'] : array();
+						$sp_migrated    = ! empty( $sp['_migrated_legacy_fields'] );
+						$sp_form_cols   = ( isset( $sp['form_columns'] ) && '2' === strval( $sp['form_columns'] ) ) ? '2' : '1';
+						$sp_prod_cats   = get_terms(
+							array(
+								'taxonomy'   => 'product_cat',
+								'hide_empty' => false,
+							)
+						);
+						if ( is_wp_error( $sp_prod_cats ) || ! is_array( $sp_prod_cats ) ) {
+							$sp_prod_cats = array();
+						}
 						$sp_ty_buttons  = $sp['thankyou_buttons'];
 						$sp_wp_pages    = get_posts(
 							array(
@@ -3381,12 +3453,6 @@ class WCIPC_Admin {
 							$sp_billing,
 							function ( $a, $b ) {
 								return intval( $a['priority'] ?? 10 ) <=> intval( $b['priority'] ?? 10 );
-							}
-						);
-						usort(
-							$sp_custom,
-							function ( $a, $b ) {
-								return intval( $a['priority'] ?? 40 ) <=> intval( $b['priority'] ?? 40 );
 							}
 						);
 						?>
@@ -3499,6 +3565,23 @@ class WCIPC_Admin {
 												<label for="wcipc_sp_form_heading"><?php esc_html_e( 'Checkout Form Heading', 'funnelcrafts' ); ?></label>
 												<input type="text" id="wcipc_sp_form_heading" name="wcipc_sp_form_heading" class="wcipc-input wcipc-sp-live-input" value="<?php echo esc_attr( $sp['form_heading'] ); ?>" placeholder="<?php esc_attr_e( 'e.g. অর্ডার করতে নিচের ফর্মটি পূরণ করুন', 'funnelcrafts' ); ?>">
 											</div>
+
+											<div class="wcipc-field wcipc-field--full">
+												<label><?php esc_html_e( 'Desktop Form Column View (Mobile is always 1 column)', 'funnelcrafts' ); ?></label>
+												<div class="wcipc-layout-picker wcipc-cols-picker">
+													<label class="wcipc-layout-opt<?php echo '1' === $sp_form_cols ? ' is-active' : ''; ?>">
+														<input type="radio" name="wcipc_sp_form_columns" value="1" <?php checked( $sp_form_cols, '1' ); ?>>
+														<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><line x1="8" y1="10" x2="16" y2="10"/><line x1="8" y1="14" x2="16" y2="14"/></svg>
+														<span><?php esc_html_e( '1 Column (Stacked)', 'funnelcrafts' ); ?></span>
+													</label>
+													<label class="wcipc-layout-opt<?php echo '2' === $sp_form_cols ? ' is-active' : ''; ?>">
+														<input type="radio" name="wcipc_sp_form_columns" value="2" <?php checked( $sp_form_cols, '2' ); ?>>
+														<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="8" height="16" rx="1.5"/><rect x="13" y="4" width="8" height="16" rx="1.5"/></svg>
+														<span><?php esc_html_e( '2 Columns (Side-by-Side)', 'funnelcrafts' ); ?></span>
+													</label>
+												</div>
+												<p class="wcipc-help"><?php esc_html_e( 'Selects whether desktop shoppers see a single stacked form or 2 columns (Billing Details on left, Order Summary & Button on right). Mobile view is always 1 column.', 'funnelcrafts' ); ?></p>
+											</div>
 										</div>
 									</div>
 								</div>
@@ -3600,93 +3683,83 @@ class WCIPC_Admin {
 									</div>
 								</div>
 
-								<!-- Card 3: Additional Fields for Size, Color & Custom Selections (Drag & Drop Rearrangeable) -->
-								<div class="wcipc-settings-card">
+								<!-- Card 3: Product-Specific Additional Fields Rules (Size, Color & Custom Selections) -->
+								<div class="wcipc-settings-card" id="wcipc-sp-product-rules">
+									<input type="hidden" name="wcipc_sp_rules_submitted" value="1">
+									<template id="wcipc-sp-cat-options-tpl">
+										<?php foreach ( $sp_prod_cats as $pcat ) : ?>
+											<option value="<?php echo esc_attr( $pcat->term_id ); ?>"><?php echo esc_html( $pcat->name ); ?> (<?php echo intval( $pcat->count ); ?>)</option>
+										<?php endforeach; ?>
+									</template>
 									<div class="wcipc-settings-card-head">
 										<div>
-											<h3><?php esc_html_e( 'Additional Fields (Size, Color & Custom Selections)', 'funnelcrafts' ); ?></h3>
+											<h3><?php esc_html_e( 'Additional Fields (Size, Color & Custom Selections — Product-Specific)', 'funnelcrafts' ); ?></h3>
 											<p>
-												<?php esc_html_e( 'Drag rows to reorder, or use Order numbers (e.g. 25) to place fields anywhere relative to Billing Fields. Supports Select Dropdown, Radio (with Icons), Standard Radio, Text & Textarea.', 'funnelcrafts' ); ?>
+												<?php esc_html_e( 'Assign Size, Color, or Custom Selection fields ONLY to specific products (by searching Name/SKU, entering Product IDs, or picking Categories) — never globally across your store. You can also add per-product fields under WooCommerce → Edit Product → FunnelCrafts Fields.', 'funnelcrafts' ); ?>
 											</p>
 										</div>
 										<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-											<button type="button" class="wcipc-btn wcipc-btn--secondary wcipc-btn--sm" id="wcipc-sp-quick-size">
-												+ <?php esc_html_e( 'Add Size Field', 'funnelcrafts' ); ?>
-											</button>
-											<button type="button" class="wcipc-btn wcipc-btn--secondary wcipc-btn--sm" id="wcipc-sp-quick-color">
-												+ <?php esc_html_e( 'Add Color Field', 'funnelcrafts' ); ?>
-											</button>
-											<button type="button" class="wcipc-btn wcipc-btn--secondary wcipc-btn--sm" id="wcipc-sp-quick-color-note">
-												+ <?php esc_html_e( 'Add Color Note', 'funnelcrafts' ); ?>
-											</button>
-											<button type="button" class="wcipc-btn wcipc-btn--primary wcipc-btn--sm" id="wcipc-sp-add-cf-row">
+											<button type="button" class="wcipc-btn wcipc-btn--primary wcipc-btn--sm" id="wcipc-sp-add-rule-btn">
 												<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-												<span><?php esc_html_e( 'Add Custom Field', 'funnelcrafts' ); ?></span>
+												<span><?php esc_html_e( 'Add Product Field Rule', 'funnelcrafts' ); ?></span>
 											</button>
 										</div>
 									</div>
 									<div class="wcipc-settings-card-body">
-										<div class="wcipc-inner-table-box" style="margin-bottom:0;">
-											<table class="wcipc-table wcipc-table-sm" id="wcipc-sp-custom-fields-table">
-												<thead>
-													<tr>
-														<th style="width:36px;text-align:center;" aria-label="<?php esc_attr_e( 'Reorder', 'funnelcrafts' ); ?>"></th>
-														<th style="width:165px;"><?php esc_html_e( 'Label', 'funnelcrafts' ); ?></th>
-														<th style="width:160px;"><?php esc_html_e( 'Field Type', 'funnelcrafts' ); ?></th>
-														<th><?php esc_html_e( 'Options / Default Value / CRM Key', 'funnelcrafts' ); ?></th>
-														<th style="width:76px;text-align:center;"><?php esc_html_e( 'Required', 'funnelcrafts' ); ?></th>
-														<th style="width:116px;"><?php esc_html_e( 'Width', 'funnelcrafts' ); ?></th>
-														<th style="width:74px;"><?php esc_html_e( 'Order', 'funnelcrafts' ); ?></th>
-														<th style="width:84px;"><?php esc_html_e( 'Action', 'funnelcrafts' ); ?></th>
-													</tr>
-												</thead>
-												<tbody class="wcipc-sortable-tbody" data-sort-type="sp_custom_fields">
-													<?php foreach ( $sp_custom as $sp_cf_idx => $sp_cf ) : ?>
-														<tr class="wcipc-sp-cf-row">
-															<td style="text-align:center;"><?php $this->render_drag_handle(); ?></td>
-															<td>
-																<input type="hidden" name="wcipc_sp_custom_fields[<?php echo esc_attr( $sp_cf_idx ); ?>][key]" value="<?php echo esc_attr( $sp_cf['key'] ); ?>">
-																<input type="text" class="wcipc-input wcipc-sp-live-input wcipc-sp-cf-label" name="wcipc_sp_custom_fields[<?php echo esc_attr( $sp_cf_idx ); ?>][label]" value="<?php echo esc_attr( $sp_cf['label'] ); ?>" placeholder="<?php esc_attr_e( 'e.g. সাইজ / Size', 'funnelcrafts' ); ?>">
-															</td>
-															<td>
-																<select class="wcipc-select wcipc-sp-live-input wcipc-sp-cf-type" name="wcipc_sp_custom_fields[<?php echo esc_attr( $sp_cf_idx ); ?>][type]">
-																	<option value="select" <?php selected( $sp_cf['type'], 'select' ); ?>><?php esc_html_e( 'Select Dropdown', 'funnelcrafts' ); ?></option>
-																	<option value="wcipc_radio_icon" <?php selected( $sp_cf['type'], 'wcipc_radio_icon' ); ?>><?php esc_html_e( 'Radio (with Icons)', 'funnelcrafts' ); ?></option>
-																	<option value="radio" <?php selected( $sp_cf['type'], 'radio' ); ?>><?php esc_html_e( 'Standard Radio', 'funnelcrafts' ); ?></option>
-																	<option value="text" <?php selected( $sp_cf['type'], 'text' ); ?>><?php esc_html_e( 'Text Input', 'funnelcrafts' ); ?></option>
-																	<option value="textarea" <?php selected( $sp_cf['type'], 'textarea' ); ?>><?php esc_html_e( 'Textarea', 'funnelcrafts' ); ?></option>
-																</select>
-															</td>
-															<td>
-																<textarea rows="2" class="wcipc-textarea wcipc-sp-live-input wcipc-sp-cf-options" name="wcipc_sp_custom_fields[<?php echo esc_attr( $sp_cf_idx ); ?>][options]" placeholder="<?php esc_attr_e( 'e.g. 32, 34, 36, 38, 40', 'funnelcrafts' ); ?>"><?php echo esc_textarea( $sp_cf['options'] ); ?></textarea>
-																<input type="text" class="wcipc-input wcipc-sp-live-input wcipc-sp-cf-default" style="margin-top:6px;" name="wcipc_sp_custom_fields[<?php echo esc_attr( $sp_cf_idx ); ?>][default]" value="<?php echo esc_attr( $sp_cf['default'] ?? '' ); ?>" placeholder="<?php esc_attr_e( 'Default Value (optional, e.g. 36)', 'funnelcrafts' ); ?>">
-																<?php $this->render_crm_key_select( 'wcipc_sp_custom_fields[' . esc_attr( $sp_cf_idx ) . '][crm_key]', $sp_cf['crm_key'] ?? 'auto' ); ?>
-															</td>
-															<td style="text-align:center;">
-																<label class="wcipc-switch">
-																	<input type="checkbox" class="wcipc-sp-live-input wcipc-sp-cf-req" name="wcipc_sp_custom_fields[<?php echo esc_attr( $sp_cf_idx ); ?>][required]" value="1" <?php checked( ! empty( $sp_cf['required'] ) ); ?>>
-																	<span class="wcipc-switch-slider"></span>
-																</label>
-															</td>
-															<td>
-																<select class="wcipc-select wcipc-sp-live-input wcipc-sp-cf-width" name="wcipc_sp_custom_fields[<?php echo esc_attr( $sp_cf_idx ); ?>][width]">
-																	<option value="full" <?php selected( $sp_cf['width'], 'full' ); ?>><?php esc_html_e( 'Full Width', 'funnelcrafts' ); ?></option>
-																	<option value="half" <?php selected( $sp_cf['width'], 'half' ); ?>><?php esc_html_e( 'Half Width', 'funnelcrafts' ); ?></option>
-																</select>
-															</td>
-															<td>
-																<input type="number" class="wcipc-input wcipc-sp-live-input wcipc-sp-cf-prio" style="width:68px;" name="wcipc_sp_custom_fields[<?php echo esc_attr( $sp_cf_idx ); ?>][priority]" value="<?php echo esc_attr( intval( $sp_cf['priority'] ) ); ?>">
-															</td>
-															<td>
-																<button type="button" class="wcipc-btn wcipc-btn--danger-ghost wcipc-btn--sm wcipc-sp-remove-cf-row"><?php esc_html_e( 'Remove', 'funnelcrafts' ); ?></button>
-															</td>
-														</tr>
-													<?php endforeach; ?>
-												</tbody>
-											</table>
+										<?php if ( $sp_migrated ) : ?>
+											<div class="wcipc-banner wcipc-banner--warn" style="margin-bottom:14px;">
+												<div class="wcipc-banner-left">
+													<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+													<span><?php esc_html_e( 'Your previous global fields were migrated safely below. Switch their target from "All Products" to "Specific Product(s)" and save to restrict them to exact products.', 'funnelcrafts' ); ?></span>
+												</div>
+											</div>
+										<?php endif; ?>
+
+										<div id="wcipc-sp-rules-container" class="wcipc-sp-rules-container" data-next-rule-idx="<?php echo esc_attr( count( $sp_rules ) ); ?>">
+											<?php if ( empty( $sp_rules ) ) : ?>
+												<div class="wcipc-sp-rules-empty">
+													<p><?php esc_html_e( 'No product-specific Size, Color, or Custom Selection rules added yet. Click "+ Add Product Field Rule" above to attach custom fields to specific product IDs or categories.', 'funnelcrafts' ); ?></p>
+												</div>
+											<?php else : ?>
+												<?php foreach ( $sp_rules as $rule_idx => $rule ) : ?>
+													<?php $this->render_sp_product_rule_card( $rule_idx, $rule, $sp_prod_cats ); ?>
+												<?php endforeach; ?>
+											<?php endif; ?>
 										</div>
-										<p class="wcipc-help" style="margin-top:10px;">
-											<?php esc_html_e( 'Tip: Set both Size and Color to "Half Width" so they appear side-by-side cleanly on desktop, and enter comma-separated options like 32, 34, 36, 38 or ব্ল্যাক, স্কিন, ব্রাউন. Size, Color, and Color Note fields (plus variable product Size/Color attributes) automatically sync to Dizara Order Sync API / SafeCommerce CRM.', 'funnelcrafts' ); ?>
+
+										<?php
+										$direct_prod_ids = get_posts(
+											array(
+												'post_type'      => 'product',
+												'post_status'    => array( 'publish', 'draft', 'private' ),
+												'posts_per_page' => 40,
+												'fields'         => 'ids',
+												'no_found_rows'  => true,
+												'meta_key'       => '_wcipc_sp_custom_fields',
+											)
+										);
+										if ( ! empty( $direct_prod_ids ) ) :
+											?>
+											<div class="wcipc-sp-direct-meta-summary">
+												<strong><?php esc_html_e( 'Products with direct per-product fields (Edit Product → FunnelCrafts Fields):', 'funnelcrafts' ); ?></strong>
+												<div class="wcipc-sp-direct-meta-chips">
+													<?php
+													foreach ( $direct_prod_ids as $dpid ) :
+														$dfields = WCIPC_Single_Product::get_product_own_custom_fields( $dpid );
+														if ( empty( $dfields ) ) {
+															continue;
+														}
+														?>
+														<a href="<?php echo esc_url( get_edit_post_link( $dpid ) ); ?>" class="wcipc-sp-meta-chip" target="_blank" rel="noopener">
+															#<?php echo intval( $dpid ); ?> <?php echo esc_html( get_the_title( $dpid ) ); ?> (<?php echo intval( count( $dfields ) ); ?>)
+														</a>
+													<?php endforeach; ?>
+												</div>
+											</div>
+										<?php endif; ?>
+
+										<p class="wcipc-help" style="margin-top:12px;">
+											<?php esc_html_e( 'Tip: Set both Size and Color to "Half Width" so they appear side-by-side cleanly on desktop, and enter comma-separated options like S, M, L, XL or ব্ল্যাক, স্কিন, ব্রাউন. Size, Color, and Color Note fields automatically sync to Dizara Order Sync API / SafeCommerce CRM.', 'funnelcrafts' ); ?>
 										</p>
 									</div>
 								</div>
@@ -3770,11 +3843,14 @@ class WCIPC_Admin {
 												</div>
 											</div>
 
-											<!-- Live Mobile Direct Checkout Preview (Dynamically Reflects Drag Order + Size/Color!) -->
+											<!-- Live Mobile Direct Checkout Preview (Dynamically Reflects Drag Order + Selected Product Rule!) -->
 											<div class="wcipc-preview-device">
 												<div class="wcipc-preview-eyebrow">
 													<span><?php esc_html_e( 'Live Product Page Form Preview', 'funnelcrafts' ); ?></span>
 													<span style="color:var(--fk-primary);">&#9679; <?php esc_html_e( 'Live Order', 'funnelcrafts' ); ?></span>
+												</div>
+												<div id="wcipc-sp-prev-rule-wrap" style="margin-bottom:8px;display:none;">
+													<select id="wcipc-sp-prev-rule-select" class="wcipc-select" style="font-size:12px;height:32px;padding:4px 8px;"></select>
 												</div>
 												<div class="wcipc-preview-card">
 													<div id="wcipc-sp-prev-heading" style="font-size:15px;font-weight:800;color:#0f172a;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #f1f5f9;">
@@ -6072,6 +6148,167 @@ class WCIPC_Admin {
 			<div id="wcipc-toast" role="status" aria-live="polite">
 				<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#818cf8" stroke-width="2.8"><polyline points="20 6 9 17 4 12"/></svg>
 				<span class="wcipc-toast-msg"></span>
+			</div>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Render a single Product-Specific Custom Fields Rule Card inside Product Direct Checkout settings.
+	 */
+	private function render_sp_product_rule_card( $rule_idx, array $rule, array $product_cats ) {
+		$rule_idx    = intval( $rule_idx );
+		$rule_id     = ! empty( $rule['id'] ) ? sanitize_key( $rule['id'] ) : 'rule_' . ( $rule_idx + 1 );
+		$rule_label  = isset( $rule['label'] ) ? (string) $rule['label'] : '';
+		$rule_en     = array_key_exists( 'enabled', $rule ) ? ! empty( $rule['enabled'] ) : true;
+		$rule_scope  = isset( $rule['scope'] ) && in_array( $rule['scope'], array( 'specific_products', 'categories', 'all' ), true )
+			? $rule['scope']
+			: 'specific_products';
+		$product_ids = isset( $rule['product_ids'] ) && is_array( $rule['product_ids'] ) ? array_map( 'intval', $rule['product_ids'] ) : array();
+		$cat_ids     = isset( $rule['category_ids'] ) && is_array( $rule['category_ids'] ) ? array_map( 'intval', $rule['category_ids'] ) : array();
+		$fields      = isset( $rule['fields'] ) && is_array( $rule['fields'] ) ? $rule['fields'] : array();
+		$prefix      = 'wcipc_sp_product_rules[' . $rule_idx . ']';
+		?>
+		<div class="wcipc-sp-rule-card" data-rule-idx="<?php echo esc_attr( $rule_idx ); ?>">
+			<input type="hidden" class="wcipc-sp-rule-id" name="<?php echo esc_attr( $prefix ); ?>[id]" value="<?php echo esc_attr( $rule_id ); ?>">
+			<div class="wcipc-sp-rule-head">
+				<div class="wcipc-sp-rule-title-wrap">
+					<label class="wcipc-switch" title="<?php esc_attr_e( 'Enable Rule', 'funnelcrafts' ); ?>">
+						<input type="checkbox" class="wcipc-sp-live-input wcipc-sp-rule-enabled" name="<?php echo esc_attr( $prefix ); ?>[enabled]" value="1" <?php checked( $rule_en ); ?>>
+						<span class="wcipc-switch-slider"></span>
+					</label>
+					<input type="text" class="wcipc-input wcipc-sp-live-input wcipc-sp-rule-label" name="<?php echo esc_attr( $prefix ); ?>[label]" value="<?php echo esc_attr( $rule_label ); ?>" placeholder="<?php esc_attr_e( 'e.g. T-Shirts & Hoodies (Size & Color)', 'funnelcrafts' ); ?>">
+					<?php if ( 'all' === $rule_scope ) : ?>
+						<span class="wcipc-pill wcipc-pill--amber"><?php esc_html_e( 'Global (All Products)', 'funnelcrafts' ); ?></span>
+					<?php endif; ?>
+				</div>
+				<div class="wcipc-sp-rule-head-actions">
+					<button type="button" class="wcipc-btn wcipc-btn--secondary wcipc-btn--sm wcipc-sp-rule-quick-add" data-preset="size">+ <?php esc_html_e( 'Size', 'funnelcrafts' ); ?></button>
+					<button type="button" class="wcipc-btn wcipc-btn--secondary wcipc-btn--sm wcipc-sp-rule-quick-add" data-preset="color">+ <?php esc_html_e( 'Color', 'funnelcrafts' ); ?></button>
+					<button type="button" class="wcipc-btn wcipc-btn--secondary wcipc-btn--sm wcipc-sp-rule-quick-add" data-preset="color_note">+ <?php esc_html_e( 'Color Note', 'funnelcrafts' ); ?></button>
+					<button type="button" class="wcipc-btn wcipc-btn--primary wcipc-btn--sm wcipc-sp-rule-quick-add" data-preset="blank">+ <?php esc_html_e( 'Field', 'funnelcrafts' ); ?></button>
+					<button type="button" class="wcipc-btn wcipc-btn--danger-ghost wcipc-btn--sm wcipc-sp-remove-rule" title="<?php esc_attr_e( 'Delete Rule', 'funnelcrafts' ); ?>"><?php esc_html_e( 'Remove Rule', 'funnelcrafts' ); ?></button>
+				</div>
+			</div>
+
+			<div class="wcipc-sp-rule-target-bar">
+				<div class="wcipc-sp-rule-scope-col">
+					<label><?php esc_html_e( 'Apply Fields To', 'funnelcrafts' ); ?></label>
+					<select class="wcipc-select wcipc-sp-rule-scope" name="<?php echo esc_attr( $prefix ); ?>[scope]">
+						<option value="specific_products" <?php selected( $rule_scope, 'specific_products' ); ?>><?php esc_html_e( 'Specific Product(s) (Recommended)', 'funnelcrafts' ); ?></option>
+						<option value="categories" <?php selected( $rule_scope, 'categories' ); ?>><?php esc_html_e( 'Specific Product Categories', 'funnelcrafts' ); ?></option>
+						<option value="all" <?php selected( $rule_scope, 'all' ); ?>><?php esc_html_e( 'All Products (Global Override)', 'funnelcrafts' ); ?></option>
+					</select>
+				</div>
+
+				<div class="wcipc-sp-rule-target-panel" data-scope-panel="specific_products" style="<?php echo 'specific_products' === $rule_scope ? '' : 'display:none;'; ?>">
+					<label><?php esc_html_e( 'Select Products (search by Name, SKU, or Product ID)', 'funnelcrafts' ); ?></label>
+					<select
+						class="wc-product-search wcipc-sp-rule-products"
+						multiple="multiple"
+						style="width:100%;"
+						name="<?php echo esc_attr( $prefix ); ?>[product_ids][]"
+						data-placeholder="<?php esc_attr_e( 'Search for products by name, SKU, or ID…', 'funnelcrafts' ); ?>"
+						data-action="woocommerce_json_search_products"
+					>
+						<?php
+						foreach ( $product_ids as $pid ) :
+							$prod = wc_get_product( $pid );
+							if ( ! $prod ) {
+								continue;
+							}
+							?>
+							<option value="<?php echo esc_attr( $pid ); ?>" selected="selected"><?php echo esc_html( wp_strip_all_tags( $prod->get_formatted_name() ) ); ?></option>
+						<?php endforeach; ?>
+					</select>
+					<div class="wcipc-sp-id-quick-row">
+						<input type="text" class="wcipc-input wcipc-sp-id-quick-input" placeholder="<?php esc_attr_e( 'Or quickly paste Product IDs (e.g. 101, 205, 310)', 'funnelcrafts' ); ?>">
+						<button type="button" class="wcipc-btn wcipc-btn--secondary wcipc-btn--sm wcipc-sp-id-quick-add"><?php esc_html_e( 'Add IDs', 'funnelcrafts' ); ?></button>
+					</div>
+				</div>
+
+				<div class="wcipc-sp-rule-target-panel" data-scope-panel="categories" style="<?php echo 'categories' === $rule_scope ? '' : 'display:none;'; ?>">
+					<label><?php esc_html_e( 'Select Product Categories', 'funnelcrafts' ); ?></label>
+					<select
+						class="wc-enhanced-select wcipc-sp-rule-cats"
+						multiple="multiple"
+						style="width:100%;"
+						name="<?php echo esc_attr( $prefix ); ?>[category_ids][]"
+						data-placeholder="<?php esc_attr_e( 'Select categories…', 'funnelcrafts' ); ?>"
+					>
+						<?php foreach ( $product_cats as $pcat ) : ?>
+							<option value="<?php echo esc_attr( $pcat->term_id ); ?>" <?php echo in_array( intval( $pcat->term_id ), $cat_ids, true ) ? 'selected="selected"' : ''; ?>>
+								<?php echo esc_html( $pcat->name ); ?> (<?php echo intval( $pcat->count ); ?>)
+							</option>
+						<?php endforeach; ?>
+					</select>
+				</div>
+
+				<div class="wcipc-sp-rule-target-panel" data-scope-panel="all" style="<?php echo 'all' === $rule_scope ? '' : 'display:none;'; ?>">
+					<p class="wcipc-help" style="margin:6px 0 0;color:#b45309;">
+						<?php esc_html_e( 'This rule currently applies to ALL WooCommerce products. Switch "Apply Fields To" above to Specific Product(s) or Categories to target only chosen items.', 'funnelcrafts' ); ?>
+					</p>
+				</div>
+			</div>
+
+			<div class="wcipc-inner-table-box" style="margin-bottom:0;">
+				<table class="wcipc-table wcipc-table-sm wcipc-sp-rule-fields-table">
+					<thead>
+						<tr>
+							<th style="width:36px;text-align:center;" aria-label="<?php esc_attr_e( 'Reorder', 'funnelcrafts' ); ?>"></th>
+							<th style="width:165px;"><?php esc_html_e( 'Label', 'funnelcrafts' ); ?></th>
+							<th style="width:160px;"><?php esc_html_e( 'Field Type', 'funnelcrafts' ); ?></th>
+							<th><?php esc_html_e( 'Options / Default Value / CRM Key', 'funnelcrafts' ); ?></th>
+							<th style="width:76px;text-align:center;"><?php esc_html_e( 'Required', 'funnelcrafts' ); ?></th>
+							<th style="width:116px;"><?php esc_html_e( 'Width', 'funnelcrafts' ); ?></th>
+							<th style="width:74px;"><?php esc_html_e( 'Order', 'funnelcrafts' ); ?></th>
+							<th style="width:84px;"><?php esc_html_e( 'Action', 'funnelcrafts' ); ?></th>
+						</tr>
+					</thead>
+					<tbody class="wcipc-sortable-tbody" data-sort-type="sp_rule_fields">
+						<?php foreach ( $fields as $cf_idx => $sp_cf ) : ?>
+							<tr class="wcipc-sp-cf-row">
+								<td style="text-align:center;"><?php $this->render_drag_handle(); ?></td>
+								<td>
+									<input type="hidden" name="<?php echo esc_attr( $prefix ); ?>[fields][<?php echo esc_attr( $cf_idx ); ?>][key]" value="<?php echo esc_attr( $sp_cf['key'] ); ?>">
+									<input type="text" class="wcipc-input wcipc-sp-live-input wcipc-sp-cf-label" name="<?php echo esc_attr( $prefix ); ?>[fields][<?php echo esc_attr( $cf_idx ); ?>][label]" value="<?php echo esc_attr( $sp_cf['label'] ); ?>" placeholder="<?php esc_attr_e( 'e.g. সাইজ / Size', 'funnelcrafts' ); ?>">
+								</td>
+								<td>
+									<select class="wcipc-select wcipc-sp-live-input wcipc-sp-cf-type" name="<?php echo esc_attr( $prefix ); ?>[fields][<?php echo esc_attr( $cf_idx ); ?>][type]">
+										<option value="select" <?php selected( $sp_cf['type'], 'select' ); ?>><?php esc_html_e( 'Select Dropdown', 'funnelcrafts' ); ?></option>
+										<option value="wcipc_radio_icon" <?php selected( $sp_cf['type'], 'wcipc_radio_icon' ); ?>><?php esc_html_e( 'Radio (with Icons)', 'funnelcrafts' ); ?></option>
+										<option value="radio" <?php selected( $sp_cf['type'], 'radio' ); ?>><?php esc_html_e( 'Standard Radio', 'funnelcrafts' ); ?></option>
+										<option value="text" <?php selected( $sp_cf['type'], 'text' ); ?>><?php esc_html_e( 'Text Input', 'funnelcrafts' ); ?></option>
+										<option value="textarea" <?php selected( $sp_cf['type'], 'textarea' ); ?>><?php esc_html_e( 'Textarea', 'funnelcrafts' ); ?></option>
+									</select>
+								</td>
+								<td>
+									<textarea rows="2" class="wcipc-textarea wcipc-sp-live-input wcipc-sp-cf-options" name="<?php echo esc_attr( $prefix ); ?>[fields][<?php echo esc_attr( $cf_idx ); ?>][options]" placeholder="<?php esc_attr_e( 'e.g. 32, 34, 36, 38, 40', 'funnelcrafts' ); ?>"><?php echo esc_textarea( $sp_cf['options'] ?? '' ); ?></textarea>
+									<input type="text" class="wcipc-input wcipc-sp-live-input wcipc-sp-cf-default" style="margin-top:6px;" name="<?php echo esc_attr( $prefix ); ?>[fields][<?php echo esc_attr( $cf_idx ); ?>][default]" value="<?php echo esc_attr( $sp_cf['default'] ?? '' ); ?>" placeholder="<?php esc_attr_e( 'Default Value (optional, e.g. 36)', 'funnelcrafts' ); ?>">
+									<?php $this->render_crm_key_select( $prefix . '[fields][' . esc_attr( $cf_idx ) . '][crm_key]', $sp_cf['crm_key'] ?? 'auto' ); ?>
+								</td>
+								<td style="text-align:center;">
+									<label class="wcipc-switch">
+										<input type="checkbox" class="wcipc-sp-live-input wcipc-sp-cf-req" name="<?php echo esc_attr( $prefix ); ?>[fields][<?php echo esc_attr( $cf_idx ); ?>][required]" value="1" <?php checked( ! empty( $sp_cf['required'] ) ); ?>>
+										<span class="wcipc-switch-slider"></span>
+									</label>
+								</td>
+								<td>
+									<select class="wcipc-select wcipc-sp-live-input wcipc-sp-cf-width" name="<?php echo esc_attr( $prefix ); ?>[fields][<?php echo esc_attr( $cf_idx ); ?>][width]">
+										<option value="full" <?php selected( $sp_cf['width'] ?? 'full', 'full' ); ?>><?php esc_html_e( 'Full Width', 'funnelcrafts' ); ?></option>
+										<option value="half" <?php selected( $sp_cf['width'] ?? 'full', 'half' ); ?>><?php esc_html_e( 'Half Width', 'funnelcrafts' ); ?></option>
+									</select>
+								</td>
+								<td>
+									<input type="number" class="wcipc-input wcipc-sp-live-input wcipc-sp-cf-prio" style="width:68px;" name="<?php echo esc_attr( $prefix ); ?>[fields][<?php echo esc_attr( $cf_idx ); ?>][priority]" value="<?php echo esc_attr( intval( $sp_cf['priority'] ?? 120 ) ); ?>">
+								</td>
+								<td>
+									<button type="button" class="wcipc-btn wcipc-btn--danger-ghost wcipc-btn--sm wcipc-sp-remove-cf-row"><?php esc_html_e( 'Remove', 'funnelcrafts' ); ?></button>
+								</td>
+							</tr>
+						<?php endforeach; ?>
+					</tbody>
+				</table>
 			</div>
 		</div>
 		<?php

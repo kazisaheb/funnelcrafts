@@ -78,14 +78,15 @@ if ( isset( $wpdb ) ) {
 
 	$wpdb->query(
 		$wpdb->prepare(
-			"DELETE FROM {$wpdb->postmeta} WHERE meta_key IN (%s, %s, %s, %s, %s, %s, %s)",
+			"DELETE FROM {$wpdb->postmeta} WHERE meta_key IN (%s, %s, %s, %s, %s, %s, %s, %s)",
 			'_wcipc_linked_offer_id',
 			'_wcipc_has_checkout',
 			'_wcipc_is_funnel_page',
 			'_wcipc_sp_scripts_enabled',
 			'_wcipc_sp_scripts_exclude_admins',
 			'_wcipc_sp_before_checkout_code',
-			'_wcipc_sp_after_checkout_code'
+			'_wcipc_sp_after_checkout_code',
+			'_wcipc_sp_custom_fields'
 		)
 	);
 }

@@ -837,6 +837,9 @@ jQuery(function ($) {
 					} else if (sortType === 'sp_custom_fields') {
 						reindexSpCustomFieldRows(true);
 						updateSpPreview();
+					} else if (sortType === 'sp_rule_fields') {
+						reindexSpRuleFieldRows($tbody.closest('.wcipc-sp-rule-card'), true);
+						updateSpPreview();
 					}
 					markDirty();
 					showToast(i18n.reorderedToast || 'Order updated — remember to save changes.');
@@ -1238,19 +1241,24 @@ jQuery(function ($) {
 	});
 
 
-	// 13. Product Page Direct Checkout: Sortable Fields, Quick Size/Color Adders, Thank You Buttons & Live Preview
+	// 13. Product Page Direct Checkout: Sortable Fields, Product-Specific Field Rules Engine, Thank You Buttons & Live Preview
 	function recalculateSpBillingPriorities() {
 		$('#wcipc-sp-billing-table tbody tr.wcipc-sp-billing-row').each(function (idx) {
 			$(this).find('.wcipc-sp-b-prio').val((idx + 1) * 10);
 		});
 	}
 
-	function reindexSpCustomFieldRows(updatePriorities) {
-		$('#wcipc-sp-custom-fields-table tbody tr.wcipc-sp-cf-row').each(function (idx) {
+	function reindexSpRuleFieldRows($card, updatePriorities) {
+		if (!$card || !$card.length) return;
+		var ruleIdx = $card.attr('data-rule-idx');
+		$card.find('tbody tr.wcipc-sp-cf-row').each(function (idx) {
 			$(this).find('input, select, textarea').each(function () {
 				var name = $(this).attr('name');
-				if (name && name.indexOf('wcipc_sp_custom_fields[') === 0) {
-					$(this).attr('name', name.replace(/wcipc_sp_custom_fields\[\d+\]/, 'wcipc_sp_custom_fields[' + idx + ']'));
+				if (name && name.indexOf('wcipc_sp_product_rules[') === 0) {
+					$(this).attr(
+						'name',
+						name.replace(/wcipc_sp_product_rules\[\d+\]\[fields\]\[\d+\]/, 'wcipc_sp_product_rules[' + ruleIdx + '][fields][' + idx + ']')
+					);
 				}
 			});
 			if (updatePriorities) {
@@ -1259,25 +1267,30 @@ jQuery(function ($) {
 		});
 	}
 
-	var spCfIndex = $('#wcipc-sp-custom-fields-table tbody tr.wcipc-sp-cf-row').length;
+	var spRuleFieldPresets = {
+		size:       { label: 'সাইজ (Size)', type: 'select', options: 'S, M, L, XL, XXL', defVal: 'L', required: true, width: 'half', crmKey: 'size' },
+		color:      { label: 'কালার (Color)', type: 'select', options: 'ব্ল্যাক, স্কিন, ব্রাউন', defVal: 'ব্ল্যাক', required: true, width: 'half', crmKey: 'color' },
+		color_note: { label: 'কালার নোট (Color Note)', type: 'text', options: '', defVal: '', required: false, width: 'full', crmKey: 'color_note' },
+		blank:      { label: '', type: 'select', options: '', defVal: '', required: false, width: 'full', crmKey: 'auto' }
+	};
 
-	function appendSpCustomFieldRow(preset) {
+	function buildSpRuleFieldRowHtml(ruleIdx, fieldIdx, preset) {
 		preset = preset || {};
-		var count = $('#wcipc-sp-custom-fields-table tbody tr.wcipc-sp-cf-row').length;
-		var prio = preset.priority || (120 + (count * 10));
+		var prio = preset.priority || (120 + (fieldIdx * 10));
 		var fType = preset.type || 'select';
-		var fWidth = preset.width || 'half';
+		var fWidth = preset.width || 'full';
 		var isReq = preset.required ? ' checked="checked"' : '';
+		var prefix = 'wcipc_sp_product_rules[' + ruleIdx + '][fields][' + fieldIdx + ']';
 
-		var html =
+		return (
 			'<tr class="wcipc-sp-cf-row">' +
 				'<td style="text-align:center;"><span class="wcipc-drag-handle" title="' + escapeHtml(i18n.dragToReorder || 'Drag to reorder') + '"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="5" r="1.8"/><circle cx="15" cy="5" r="1.8"/><circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="9" cy="19" r="1.8"/><circle cx="15" cy="19" r="1.8"/></svg></span></td>' +
 				'<td>' +
-					'<input type="hidden" name="wcipc_sp_custom_fields[' + spCfIndex + '][key]" value="">' +
-					'<input type="text" class="wcipc-input wcipc-sp-live-input wcipc-sp-cf-label" name="wcipc_sp_custom_fields[' + spCfIndex + '][label]" value="' + escapeHtml(preset.label || '') + '" placeholder="e.g. সাইজ / Size">' +
+					'<input type="hidden" name="' + prefix + '[key]" value="">' +
+					'<input type="text" class="wcipc-input wcipc-sp-live-input wcipc-sp-cf-label" name="' + prefix + '[label]" value="' + escapeHtml(preset.label || '') + '" placeholder="e.g. সাইজ / Size">' +
 				'</td>' +
 				'<td>' +
-					'<select class="wcipc-select wcipc-sp-live-input wcipc-sp-cf-type" name="wcipc_sp_custom_fields[' + spCfIndex + '][type]">' +
+					'<select class="wcipc-select wcipc-sp-live-input wcipc-sp-cf-type" name="' + prefix + '[type]">' +
 						'<option value="select"' + (fType === 'select' ? ' selected' : '') + '>' + escapeHtml(i18n.typeSelect || 'Select Dropdown') + '</option>' +
 						'<option value="wcipc_radio_icon"' + (fType === 'wcipc_radio_icon' ? ' selected' : '') + '>' + escapeHtml(i18n.typeRadioIcon || 'Radio (with Icons)') + '</option>' +
 						'<option value="radio"' + (fType === 'radio' ? ' selected' : '') + '>' + escapeHtml(i18n.typeRadio || 'Standard Radio') + '</option>' +
@@ -1286,80 +1299,211 @@ jQuery(function ($) {
 					'</select>' +
 				'</td>' +
 				'<td>' +
-					'<textarea rows="2" class="wcipc-textarea wcipc-sp-live-input wcipc-sp-cf-options" name="wcipc_sp_custom_fields[' + spCfIndex + '][options]" placeholder="e.g. 32, 34, 36, 38, 40">' + escapeHtml(preset.options || '') + '</textarea>' +
-					'<input type="text" class="wcipc-input wcipc-sp-live-input wcipc-sp-cf-default" style="margin-top:6px;" name="wcipc_sp_custom_fields[' + spCfIndex + '][default]" value="' + escapeHtml(preset.defVal || '') + '" placeholder="' + escapeHtml(i18n.defaultValueOpt || 'Default Value (optional, e.g. 36)') + '">' +
-					buildCrmKeySelectHtml('wcipc_sp_custom_fields[' + spCfIndex + '][crm_key]', preset.crmKey || 'auto') +
+					'<textarea rows="2" class="wcipc-textarea wcipc-sp-live-input wcipc-sp-cf-options" name="' + prefix + '[options]" placeholder="e.g. 32, 34, 36, 38, 40">' + escapeHtml(preset.options || '') + '</textarea>' +
+					'<input type="text" class="wcipc-input wcipc-sp-live-input wcipc-sp-cf-default" style="margin-top:6px;" name="' + prefix + '[default]" value="' + escapeHtml(preset.defVal || '') + '" placeholder="' + escapeHtml(i18n.defaultValueOpt || 'Default Value (optional, e.g. 36)') + '">' +
+					buildCrmKeySelectHtml(prefix + '[crm_key]', preset.crmKey || 'auto') +
 				'</td>' +
 				'<td style="text-align:center;">' +
-					'<label class="wcipc-switch"><input type="checkbox" class="wcipc-sp-live-input wcipc-sp-cf-req" name="wcipc_sp_custom_fields[' + spCfIndex + '][required]" value="1"' + isReq + '><span class="wcipc-switch-slider"></span></label>' +
+					'<label class="wcipc-switch"><input type="checkbox" class="wcipc-sp-live-input wcipc-sp-cf-req" name="' + prefix + '[required]" value="1"' + isReq + '><span class="wcipc-switch-slider"></span></label>' +
 				'</td>' +
 				'<td>' +
-					'<select class="wcipc-select wcipc-sp-live-input wcipc-sp-cf-width" name="wcipc_sp_custom_fields[' + spCfIndex + '][width]">' +
+					'<select class="wcipc-select wcipc-sp-live-input wcipc-sp-cf-width" name="' + prefix + '[width]">' +
 						'<option value="full"' + (fWidth === 'full' ? ' selected' : '') + '>' + escapeHtml(i18n.fullWidth || 'Full Width') + '</option>' +
 						'<option value="half"' + (fWidth === 'half' ? ' selected' : '') + '>' + escapeHtml(i18n.halfWidth || 'Half Width') + '</option>' +
 					'</select>' +
 				'</td>' +
 				'<td>' +
-					'<input type="number" class="wcipc-input wcipc-sp-live-input wcipc-sp-cf-prio" style="width:68px;" name="wcipc_sp_custom_fields[' + spCfIndex + '][priority]" value="' + prio + '">' +
+					'<input type="number" class="wcipc-input wcipc-sp-live-input wcipc-sp-cf-prio" style="width:68px;" name="' + prefix + '[priority]" value="' + prio + '">' +
 				'</td>' +
 				'<td>' +
 					'<button type="button" class="wcipc-btn wcipc-btn--danger-ghost wcipc-btn--sm wcipc-sp-remove-cf-row">' + escapeHtml(i18n.remove || 'Remove') + '</button>' +
 				'</td>' +
-			'</tr>';
-
-		$('#wcipc-sp-custom-fields-table tbody').append(html);
-		spCfIndex++;
-		reindexSpCustomFieldRows(false);
-		updateSpPreview();
-		markDirty(document.getElementById('wcipc-sp-settings-form'));
+			'</tr>'
+		);
 	}
 
-	$('#wcipc-sp-add-cf-row').on('click', function () {
-		appendSpCustomFieldRow({ width: 'full' });
+	function buildSpRuleCardHtml(ruleIdx) {
+		var catOptions = $('#wcipc-sp-cat-options-tpl').html() || '';
+		var ruleId = 'rule_' + (ruleIdx + 1) + '_' + Date.now();
+		var prefix = 'wcipc_sp_product_rules[' + ruleIdx + ']';
+		var defaultSizeRow = buildSpRuleFieldRowHtml(ruleIdx, 0, spRuleFieldPresets.size);
+
+		return (
+			'<div class="wcipc-sp-rule-card" data-rule-idx="' + ruleIdx + '">' +
+				'<input type="hidden" class="wcipc-sp-rule-id" name="' + prefix + '[id]" value="' + escapeHtml(ruleId) + '">' +
+				'<div class="wcipc-sp-rule-head">' +
+					'<div class="wcipc-sp-rule-title-wrap">' +
+						'<label class="wcipc-switch" title="Enable Rule">' +
+							'<input type="checkbox" class="wcipc-sp-live-input wcipc-sp-rule-enabled" name="' + prefix + '[enabled]" value="1" checked="checked">' +
+							'<span class="wcipc-switch-slider"></span>' +
+						'</label>' +
+						'<input type="text" class="wcipc-input wcipc-sp-live-input wcipc-sp-rule-label" name="' + prefix + '[label]" value="Product Rule #' + (ruleIdx + 1) + '" placeholder="e.g. T-Shirts &amp; Hoodies (Size &amp; Color)">' +
+					'</div>' +
+					'<div class="wcipc-sp-rule-head-actions">' +
+						'<button type="button" class="wcipc-btn wcipc-btn--secondary wcipc-btn--sm wcipc-sp-rule-quick-add" data-preset="size">+ Size</button>' +
+						'<button type="button" class="wcipc-btn wcipc-btn--secondary wcipc-btn--sm wcipc-sp-rule-quick-add" data-preset="color">+ Color</button>' +
+						'<button type="button" class="wcipc-btn wcipc-btn--secondary wcipc-btn--sm wcipc-sp-rule-quick-add" data-preset="color_note">+ Color Note</button>' +
+						'<button type="button" class="wcipc-btn wcipc-btn--primary wcipc-btn--sm wcipc-sp-rule-quick-add" data-preset="blank">+ Field</button>' +
+						'<button type="button" class="wcipc-btn wcipc-btn--danger-ghost wcipc-btn--sm wcipc-sp-remove-rule">' + escapeHtml(i18n.remove || 'Remove Rule') + '</button>' +
+					'</div>' +
+				'</div>' +
+				'<div class="wcipc-sp-rule-target-bar">' +
+					'<div class="wcipc-sp-rule-scope-col">' +
+						'<label>Apply Fields To</label>' +
+						'<select class="wcipc-select wcipc-sp-rule-scope" name="' + prefix + '[scope]">' +
+							'<option value="specific_products" selected="selected">Specific Product(s) (Recommended)</option>' +
+							'<option value="categories">Specific Product Categories</option>' +
+							'<option value="all">All Products (Global Override)</option>' +
+						'</select>' +
+					'</div>' +
+					'<div class="wcipc-sp-rule-target-panel" data-scope-panel="specific_products">' +
+						'<label>Select Products (search by Name, SKU, or Product ID)</label>' +
+						'<select class="wc-product-search wcipc-sp-rule-products" multiple="multiple" style="width:100%;" name="' + prefix + '[product_ids][]" data-placeholder="Search for products by name, SKU, or ID…" data-action="woocommerce_json_search_products"></select>' +
+						'<div class="wcipc-sp-id-quick-row">' +
+							'<input type="text" class="wcipc-input wcipc-sp-id-quick-input" placeholder="Or quickly paste Product IDs (e.g. 101, 205, 310)">' +
+							'<button type="button" class="wcipc-btn wcipc-btn--secondary wcipc-btn--sm wcipc-sp-id-quick-add">Add IDs</button>' +
+						'</div>' +
+					'</div>' +
+					'<div class="wcipc-sp-rule-target-panel" data-scope-panel="categories" style="display:none;">' +
+						'<label>Select Product Categories</label>' +
+						'<select class="wc-enhanced-select wcipc-sp-rule-cats" multiple="multiple" style="width:100%;" name="' + prefix + '[category_ids][]" data-placeholder="Select categories…">' + catOptions + '</select>' +
+					'</div>' +
+					'<div class="wcipc-sp-rule-target-panel" data-scope-panel="all" style="display:none;">' +
+						'<p class="wcipc-help" style="margin:6px 0 0;color:#b45309;">This rule applies to ALL WooCommerce products. Switch to Specific Product(s) or Categories to target specific items.</p>' +
+					'</div>' +
+				'</div>' +
+				'<div class="wcipc-inner-table-box" style="margin-bottom:0;">' +
+					'<table class="wcipc-table wcipc-table-sm wcipc-sp-rule-fields-table">' +
+						'<thead><tr>' +
+							'<th style="width:36px;text-align:center;"></th>' +
+							'<th style="width:165px;">Label</th>' +
+							'<th style="width:160px;">Field Type</th>' +
+							'<th>Options / Default Value / CRM Key</th>' +
+							'<th style="width:76px;text-align:center;">Required</th>' +
+							'<th style="width:116px;">Width</th>' +
+							'<th style="width:74px;">Order</th>' +
+							'<th style="width:84px;">Action</th>' +
+						'</tr></thead>' +
+						'<tbody class="wcipc-sortable-tbody" data-sort-type="sp_rule_fields">' + defaultSizeRow + '</tbody>' +
+					'</table>' +
+				'</div>' +
+			'</div>'
+		);
+	}
+
+	$('#wcipc-sp-add-rule-btn').on('click', function () {
+		var $container = $('#wcipc-sp-rules-container');
+		if (!$container.length) return;
+		var ruleIdx = parseInt($container.attr('data-next-rule-idx') || '0', 10);
+		$container.attr('data-next-rule-idx', ruleIdx + 1);
+		$container.find('.wcipc-sp-rules-empty').remove();
+		$container.append(buildSpRuleCardHtml(ruleIdx));
+		$(document.body).trigger('wc-enhanced-select-init');
+		initSortableTables();
+		updateSpPreview();
+		markDirty(document.getElementById('wcipc-sp-settings-form'));
+		showToast('New product-specific field rule added — choose target products or IDs and save.');
 	});
 
-	$('#wcipc-sp-quick-size').on('click', function () {
-		appendSpCustomFieldRow({
-			label: 'সাইজ (Size)',
-			type: 'select',
-			options: 'S, M, L, XL, XXL',
-			defVal: 'L',
-			required: true,
-			width: 'half',
-			crmKey: 'size'
-		});
-		showToast('Size field added — customize options and click Save Settings.');
+	$(document).on('click', '.wcipc-sp-rule-quick-add', function () {
+		var $card = $(this).closest('.wcipc-sp-rule-card');
+		var ruleIdx = $card.attr('data-rule-idx');
+		var presetKey = $(this).data('preset') || 'blank';
+		var preset = spRuleFieldPresets[presetKey] || spRuleFieldPresets.blank;
+		var $tbody = $card.find('.wcipc-sp-rule-fields-table tbody');
+		var nextFieldIdx = $tbody.find('tr.wcipc-sp-cf-row').length;
+		$tbody.append(buildSpRuleFieldRowHtml(ruleIdx, nextFieldIdx, preset));
+		reindexSpRuleFieldRows($card, false);
+		updateSpPreview();
+		markDirty(document.getElementById('wcipc-sp-settings-form'));
 	});
 
-	$('#wcipc-sp-quick-color').on('click', function () {
-		appendSpCustomFieldRow({
-			label: 'কালার (Color)',
-			type: 'select',
-			options: 'ব্ল্যাক, স্কিন, ব্রাউন',
-			defVal: 'ব্ল্যাক',
-			required: true,
-			width: 'half',
-			crmKey: 'color'
-		});
-		showToast('Color field added — customize options and click Save Settings.');
+	$(document).on('click', '.wcipc-sp-remove-rule', function () {
+		var $card = $(this).closest('.wcipc-sp-rule-card');
+		var $container = $('#wcipc-sp-rules-container');
+		$card.remove();
+		if (!$container.find('.wcipc-sp-rule-card').length) {
+			$container.html('<div class="wcipc-sp-rules-empty"><p>No product-specific Size, Color, or Custom Selection rules added yet. Click "+ Add Product Field Rule" above to attach custom fields to specific product IDs or categories.</p></div>');
+		}
+		updateSpPreview();
+		markDirty(document.getElementById('wcipc-sp-settings-form'));
 	});
 
-	$('#wcipc-sp-quick-color-note').on('click', function () {
-		appendSpCustomFieldRow({
-			label: 'কালার নোট (Color Note)',
-			type: 'text',
-			options: '',
-			defVal: '',
-			required: false,
-			width: 'full',
-			crmKey: 'color_note'
+	$(document).on('change', '.wcipc-sp-rule-scope', function () {
+		var $card = $(this).closest('.wcipc-sp-rule-card');
+		var val = $(this).val();
+		$card.find('[data-scope-panel]').hide();
+		$card.find('[data-scope-panel="' + val + '"]').show();
+		$(document.body).trigger('wc-enhanced-select-init');
+		markDirty(document.getElementById('wcipc-sp-settings-form'));
+	});
+
+	function resolveQuickProductIds($card) {
+		var $input = $card.find('.wcipc-sp-id-quick-input');
+		var $btn = $card.find('.wcipc-sp-id-quick-add');
+		var $select = $card.find('.wcipc-sp-rule-products');
+		var rawIds = ($input.val() || '').trim();
+		if (!rawIds || !i18n.ajaxUrl) return;
+
+		$btn.prop('disabled', true);
+		$.post(i18n.ajaxUrl, {
+			action: 'wcipc_resolve_product_ids',
+			nonce: i18n.prodResolveNonce || '',
+			ids: rawIds
+		}).done(function (res) {
+			if (!res || !res.success || !res.data) {
+				showToast('Could not verify product IDs.');
+				return;
+			}
+			var found = res.data.products || [];
+			var missing = res.data.missing || [];
+			if (!found.length) {
+				showToast('No matching products found for IDs: ' + rawIds);
+				return;
+			}
+			for (var i = 0; i < found.length; i++) {
+				var item = found[i];
+				var idStr = String(item.id);
+				var $existing = $select.find('option[value="' + idStr + '"]');
+				if ($existing.length) {
+					$existing.prop('selected', true);
+				} else {
+					var opt = new Option(item.label, idStr, true, true);
+					$select.append(opt);
+				}
+			}
+			$select.trigger('change');
+			$input.val('');
+			markDirty(document.getElementById('wcipc-sp-settings-form'));
+			var msg = 'Added ' + found.length + ' product(s).';
+			if (missing.length) {
+				msg += ' Not found IDs: ' + missing.join(', ');
+			}
+			showToast(msg);
+		}).fail(function () {
+			showToast('Network error while checking product IDs.');
+		}).always(function () {
+			$btn.prop('disabled', false);
 		});
-		showToast('Color Note field added — customize and click Save Settings.');
+	}
+
+	$(document).on('click', '.wcipc-sp-id-quick-add', function () {
+		resolveQuickProductIds($(this).closest('.wcipc-sp-rule-card'));
+	});
+
+	$(document).on('keydown', '.wcipc-sp-id-quick-input', function (e) {
+		if (e.key === 'Enter') {
+			e.preventDefault();
+			resolveQuickProductIds($(this).closest('.wcipc-sp-rule-card'));
+		}
 	});
 
 	$(document).on('click', '.wcipc-sp-remove-cf-row', function () {
+		var $card = $(this).closest('.wcipc-sp-rule-card');
 		$(this).closest('tr').remove();
-		reindexSpCustomFieldRows(false);
+		if ($card.length) {
+			reindexSpRuleFieldRows($card, false);
+		}
 		updateSpPreview();
 		markDirty(document.getElementById('wcipc-sp-settings-form'));
 	});
@@ -1403,7 +1547,38 @@ jQuery(function ($) {
 		var heading = $('#wcipc_sp_form_heading').val().trim();
 		$('#wcipc-sp-prev-heading').text(heading || 'Direct Order').toggle(heading !== '');
 
-		// Gather all billing + custom fields and sort by priority so live preview reflects exact rearranged order!
+		// Gather active rules for live preview selector
+		var $ruleCards = $('#wcipc-sp-rules-container .wcipc-sp-rule-card');
+		var $ruleSelWrap = $('#wcipc-sp-prev-rule-wrap');
+		var $ruleSel = $('#wcipc-sp-prev-rule-select');
+		var selectedRuleVal = $ruleSel.val();
+
+		if ($ruleCards.length && $ruleSel.length) {
+			var optsHtml = '<option value="__none__">Preview: Product without extra fields</option>';
+			var firstEnabledIdx = '';
+			$ruleCards.each(function () {
+				var $rc = $(this);
+				if (!$rc.find('.wcipc-sp-rule-enabled').is(':checked')) return;
+				var rIdx = String($rc.attr('data-rule-idx'));
+				if (!firstEnabledIdx) firstEnabledIdx = rIdx;
+				var rLbl = ($rc.find('.wcipc-sp-rule-label').val() || '').trim() || ('Rule #' + (parseInt(rIdx, 10) + 1));
+				var fCnt = $rc.find('tbody tr.wcipc-sp-cf-row').length;
+				optsHtml += '<option value="' + escapeHtml(rIdx) + '">Preview Rule: ' + escapeHtml(rLbl) + ' (' + fCnt + ')</option>';
+			});
+			$ruleSel.html(optsHtml);
+			if (selectedRuleVal && $ruleSel.find('option[value="' + selectedRuleVal + '"]').length) {
+				$ruleSel.val(selectedRuleVal);
+			} else if (firstEnabledIdx) {
+				$ruleSel.val(firstEnabledIdx);
+			} else {
+				$ruleSel.val('__none__');
+			}
+			$ruleSelWrap.toggle(Boolean(firstEnabledIdx));
+		} else if ($ruleSelWrap.length) {
+			$ruleSelWrap.hide();
+		}
+
+		// Gather all billing + selected rule custom fields and sort by priority!
 		var fields = [];
 
 		$('#wcipc-sp-billing-table tbody tr.wcipc-sp-billing-row').each(function (idx) {
@@ -1424,7 +1599,12 @@ jQuery(function ($) {
 			});
 		});
 
-		$('#wcipc-sp-custom-fields-table tbody tr.wcipc-sp-cf-row').each(function (idx) {
+		var activeRuleIdx = $ruleSel.length ? $ruleSel.val() : '';
+		var $previewRuleCard = (activeRuleIdx && activeRuleIdx !== '__none__')
+			? $('#wcipc-sp-rules-container .wcipc-sp-rule-card[data-rule-idx="' + activeRuleIdx + '"]')
+			: $();
+
+		$previewRuleCard.find('tbody tr.wcipc-sp-cf-row').each(function (idx) {
 			var $tr = $(this);
 			var lbl = $tr.find('.wcipc-sp-cf-label').val().trim();
 			if (!lbl) return;
@@ -1519,7 +1699,7 @@ jQuery(function ($) {
 		});
 	}
 
-	$(document).on('input change', '.wcipc-sp-live-input, #wcipc_sp_show_cod, #wcipc_sp_btn_full_width', updateSpPreview);
+	$(document).on('input change', '.wcipc-sp-live-input, #wcipc_sp_show_cod, #wcipc_sp_btn_full_width, #wcipc-sp-prev-rule-select', updateSpPreview);
 	updateSpPreview();
 
 
@@ -4994,6 +5174,7 @@ jQuery(function ($) {
 				hoverMove: Boolean(getVal('hover_move', false)),
 				showDots: Boolean(getVal('show_dots', true)),
 				keyboardNav: Boolean(getVal('keyboard_nav', true)),
+				zoomEnabled: Boolean(getVal('zoom', true)),
 				arrowsMode: String(getVal('arrows_mode', 'hover') || 'hover'),
 				imageFit: String(getVal('image_fit', 'cover') || 'cover') === 'contain' ? 'contain' : 'cover',
 				borderRadius: Math.max(0, Math.min(48, radius)),
@@ -5053,7 +5234,8 @@ jQuery(function ($) {
 				hoverMove: st.hoverMove,
 				arrowsMode: st.arrowsMode,
 				showDots: st.showDots,
-				keyboardNav: st.keyboardNav
+				keyboardNav: st.keyboardNav,
+				zoomEnabled: (ctx === 'product' && st.zoomEnabled)
 			};
 
 			var maxWStyle = (ctx === 'product' && st.maxWidth > 0) ? Math.min(st.maxWidth, 340) + 'px' : '100%';
@@ -5087,8 +5269,16 @@ jQuery(function ($) {
 				  '</button>'
 				: '';
 
+			var zoomBtnHtml = (ctx === 'product' && st.zoomEnabled)
+				? '<button type="button" class="swiftslide-zoom-btn" aria-label="Zoom in image" title="Zoom In / Out">' +
+					'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>' +
+				  '</button>'
+				: '';
+
 			var dotsHtml = st.showDots ? '<div class="swiftslide-dots" role="tablist"></div>' : '';
-			var roleCls = ctx === 'catalog' ? 'swiftslide-product-media swiftslide-product-card' : 'swiftslide-product-media swiftslide-product-gallery';
+			var roleCls = ctx === 'catalog'
+				? 'swiftslide-product-media swiftslide-product-card'
+				: ('swiftslide-product-media swiftslide-product-gallery' + (st.zoomEnabled ? ' ss-zoom-enabled' : ''));
 
 			$mount.html(
 				'<div class="swiftslide-root ss-arrows-' + escapeHtml(st.arrowsMode) + ' ' + roleCls + '" ' +
@@ -5097,6 +5287,7 @@ jQuery(function ($) {
 					'<div class="swiftslide-stage">' +
 						'<div class="swiftslide-viewport"><div class="swiftslide-track">' + slidesHtml + '</div></div>' +
 						arrowsHtml +
+						zoomBtnHtml +
 					'</div>' +
 					dotsHtml +
 				'</div>'

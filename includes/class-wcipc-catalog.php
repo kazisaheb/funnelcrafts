@@ -359,7 +359,8 @@ class WCIPC_Catalog {
 		$sp_settings = WCIPC_Single_Product::get_settings();
 		$accent      = sanitize_hex_color( $sp_settings['accent_color'] ?? '#ea580c' ) ?: '#ea580c';
 
-		$wrapper_cls = 'wcipc-sp-checkout-wrapper wcipc-catalog-direct-wrapper wcipc-custom-checkout-active wcipc-no-shipping';
+		$col_cls     = ( isset( $sp_settings['form_columns'] ) && '2' === strval( $sp_settings['form_columns'] ) ) ? 'wcipc-layout-2col' : 'wcipc-layout-1col';
+		$wrapper_cls = 'wcipc-sp-checkout-wrapper wcipc-catalog-direct-wrapper wcipc-custom-checkout-active wcipc-no-shipping ' . $col_cls;
 		if ( ! empty( $sp_settings['simplify_order_review'] ) ) {
 			$wrapper_cls .= ' wcipc-simplified-order';
 			remove_action( 'woocommerce_checkout_terms_and_conditions', 'wc_checkout_privacy_policy_text', 20 );

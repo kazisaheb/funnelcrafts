@@ -33,6 +33,11 @@ class WCIPC_Single_Product {
 		// Admin handlers (strictly inside wp-admin).
 		add_action( 'admin_post_wcipc_save_single_product_settings', array( $this, 'handle_save_settings' ) );
 		add_action( 'admin_post_wcipc_create_sp_thankyou_page', array( $this, 'handle_create_thankyou_page' ) );
+		if ( is_admin() ) {
+			add_filter( 'woocommerce_product_data_tabs', array( $this, 'add_product_data_tab' ) );
+			add_action( 'woocommerce_product_data_panels', array( $this, 'render_product_data_panel' ) );
+			add_action( 'woocommerce_process_product_meta', array( $this, 'save_product_data_fields' ), 20 );
+		}
 
 		// Enable WooCommerce checkout scripts & state on eligible single product pages.
 		add_filter( 'woocommerce_is_checkout', array( $this, 'filter_is_checkout_on_product_page' ), 999 );
@@ -57,6 +62,7 @@ class WCIPC_Single_Product {
 
 		// Body classes & scoped inline CSS for Single Product Direct Checkout.
 		add_filter( 'body_class', array( $this, 'add_body_classes' ), 20 );
+		add_action( 'wp', array( $this, 'ensure_gallery_zoom_theme_support' ), 5 );
 		add_action( 'wp_head', array( $this, 'print_hide_add_to_cart_css' ), 999 );
 		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_assets' ), 35 );
 
@@ -195,13 +201,15 @@ class WCIPC_Single_Product {
 			'placement'               => 'after_add_to_cart', // 'after_add_to_cart' | 'after_summary'
 			'hide_add_to_cart'        => true,
 			'landing_canvas'          => false,
+			'form_columns'            => '1', // '1' | '2' desktop checkout columns (mobile always 1 col)
 			'show_product_bar'        => true,
 			'show_qty_control'        => true,
 			'simplify_order_review'   => true,
-			// Customizable form heading, rearrangeable billing fields & additional custom fields (Size, Color, etc.).
+			// Customizable form heading, rearrangeable billing fields & product-specific additional fields.
 			'form_heading'            => 'অর্ডার করতে নিচের ফর্মটি পূরণ করুন (Direct Order)',
 			'billing_fields'          => self::get_default_billing_fields(),
 			'custom_fields'           => array(),
+			'product_rules'           => array(),
 			// Delivery charge & order summary labels.
 			'label_shipping'          => 'ডেলিভারি চার্জ নির্বাচন করুন (Delivery Charge)',
 			'label_product'           => 'প্রোডাক্ট',
@@ -298,12 +306,341 @@ class WCIPC_Single_Product {
 				}
 			}
 		}
+
+		$merged['form_columns'] = ( isset( $merged['form_columns'] ) && '2' === strval( $merged['form_columns'] ) ) ? '2' : '1';
+
+		// Seamless one-time migration for installs upgrading from global custom_fields to product-specific rules.
+		$merged['_migrated_legacy_fields'] = false;
+		if ( ! array_key_exists( 'product_rules', $saved ) ) {
+			if ( ! empty( $merged['custom_fields'] ) ) {
+				$merged['product_rules']           = array(
+					array(
+						'id'           => 'legacy_migrated',
+						'label'        => __( 'Migrated Legacy Fields (Previously Global)', 'funnelcrafts' ),
+						'enabled'      => true,
+						'scope'        => 'all',
+						'product_ids'  => array(),
+						'category_ids' => array(),
+						'fields'       => $merged['custom_fields'],
+						'migrated'     => true,
+					),
+				);
+				$merged['_migrated_legacy_fields'] = true;
+			} else {
+				$merged['product_rules'] = array();
+			}
+		} elseif ( ! is_array( $merged['product_rules'] ) ) {
+			$merged['product_rules'] = array();
+		} else {
+			$clean_rules = array();
+			$used_keys   = array();
+			foreach ( $merged['product_rules'] as $r_idx => $rule ) {
+				if ( ! is_array( $rule ) ) {
+					continue;
+				}
+				$scope = isset( $rule['scope'] ) && in_array( $rule['scope'], array( 'specific_products', 'categories', 'all' ), true )
+					? $rule['scope']
+					: 'specific_products';
+				$clean_rules[] = array(
+					'id'           => ! empty( $rule['id'] ) ? sanitize_key( $rule['id'] ) : 'rule_' . ( $r_idx + 1 ),
+					'label'        => isset( $rule['label'] ) ? (string) $rule['label'] : '',
+					'enabled'      => array_key_exists( 'enabled', $rule ) ? ! empty( $rule['enabled'] ) : true,
+					'scope'        => $scope,
+					'product_ids'  => array_values( array_unique( array_filter( array_map( 'intval', is_array( $rule['product_ids'] ?? null ) ? $rule['product_ids'] : array() ) ) ) ),
+					'category_ids' => array_values( array_unique( array_filter( array_map( 'intval', is_array( $rule['category_ids'] ?? null ) ? $rule['category_ids'] : array() ) ) ) ),
+					'fields'       => self::sanitize_custom_fields_list( $rule['fields'] ?? array(), 'wcipc_sp_cf_', $used_keys ),
+					'migrated'     => ! empty( $rule['migrated'] ),
+				);
+			}
+			$merged['product_rules'] = $clean_rules;
+		}
+
 		if ( ! isset( $merged['thankyou_buttons'] ) || ! is_array( $merged['thankyou_buttons'] ) ) {
 			$merged['thankyou_buttons'] = array();
 		}
 
 		self::$settings_cache = $merged;
 		return self::$settings_cache;
+	}
+
+	/**
+	 * Sanitize a list of custom checkout fields (shared across Product Rules and Edit Product post meta).
+	 */
+	public static function sanitize_custom_fields_list( $raw_fields, $key_prefix = 'wcipc_sp_cf_', array &$used_keys = array(), $priority_start = 120 ) {
+		if ( ! is_array( $raw_fields ) ) {
+			return array();
+		}
+
+		$clean_custom  = array();
+		$allowed_types = array( 'select', 'wcipc_radio_icon', 'radio', 'text', 'textarea' );
+		$cf_index      = 1;
+
+		foreach ( $raw_fields as $row ) {
+			if ( ! is_array( $row ) ) {
+				continue;
+			}
+			$label = isset( $row['label'] ) ? sanitize_text_field( trim( (string) $row['label'] ) ) : '';
+			if ( '' === $label ) {
+				continue;
+			}
+
+			$raw_key = isset( $row['key'] ) && '' !== trim( (string) $row['key'] ) ? sanitize_key( $row['key'] ) : sanitize_key( $key_prefix . $label );
+			if ( '' === $raw_key || strpos( $raw_key, $key_prefix ) !== 0 ) {
+				$raw_key = $key_prefix . sanitize_key( $raw_key ?: 'field_' . $cf_index );
+			}
+			while ( in_array( $raw_key, $used_keys, true ) ) {
+				$raw_key .= '_' . $cf_index;
+				$cf_index++;
+			}
+			$used_keys[] = $raw_key;
+
+			$type = isset( $row['type'] ) && in_array( $row['type'], $allowed_types, true ) ? $row['type'] : 'select';
+
+			$clean_custom[] = array(
+				'key'         => $raw_key,
+				'label'       => $label,
+				'type'        => $type,
+				'default'     => isset( $row['default'] ) ? sanitize_text_field( trim( (string) $row['default'] ) ) : '',
+				'placeholder' => isset( $row['placeholder'] ) ? sanitize_text_field( $row['placeholder'] ) : '',
+				'options'     => isset( $row['options'] ) ? sanitize_textarea_field( $row['options'] ) : '',
+				'required'    => ! empty( $row['required'] ),
+				'width'       => ( isset( $row['width'] ) && 'half' === $row['width'] ) ? 'half' : 'full',
+				'priority'    => isset( $row['priority'] ) && '' !== $row['priority'] ? intval( $row['priority'] ) : ( intval( $priority_start ) + ( $cf_index * 10 ) ),
+				'crm_key'     => class_exists( 'WCIPC_Checkout_Customizer' ) ? WCIPC_Checkout_Customizer::sanitize_crm_key( $row['crm_key'] ?? 'auto' ) : 'auto',
+			);
+			$cf_index++;
+		}
+
+		return $clean_custom;
+	}
+
+	/**
+	 * Sanitize posted Product-Specific Custom Field Rules.
+	 */
+	public static function sanitize_product_rules( $raw_rules ) {
+		if ( ! is_array( $raw_rules ) ) {
+			return array();
+		}
+
+		$clean_rules = array();
+		$used_keys   = array();
+		$used_ids    = array();
+		$rule_idx    = 1;
+
+		foreach ( $raw_rules as $rule ) {
+			if ( ! is_array( $rule ) ) {
+				continue;
+			}
+			$fields = self::sanitize_custom_fields_list( $rule['fields'] ?? array(), 'wcipc_sp_cf_', $used_keys );
+			$label  = isset( $rule['label'] ) ? sanitize_text_field( trim( (string) $rule['label'] ) ) : '';
+			$pids   = array();
+			if ( ! empty( $rule['product_ids'] ) ) {
+				$raw_pids = is_array( $rule['product_ids'] ) ? $rule['product_ids'] : explode( ',', (string) $rule['product_ids'] );
+				foreach ( $raw_pids as $pid ) {
+					$pid_int = intval( $pid );
+					if ( $pid_int > 0 ) {
+						$pids[] = $pid_int;
+					}
+				}
+			}
+			$pids = array_values( array_unique( $pids ) );
+
+			$cids = array();
+			if ( ! empty( $rule['category_ids'] ) ) {
+				$raw_cids = is_array( $rule['category_ids'] ) ? $rule['category_ids'] : explode( ',', (string) $rule['category_ids'] );
+				foreach ( $raw_cids as $cid ) {
+					$cid_int = intval( $cid );
+					if ( $cid_int > 0 ) {
+						$cids[] = $cid_int;
+					}
+				}
+			}
+			$cids = array_values( array_unique( $cids ) );
+
+			if ( empty( $fields ) && empty( $pids ) && empty( $cids ) && '' === $label ) {
+				continue;
+			}
+
+			$scope = isset( $rule['scope'] ) && in_array( $rule['scope'], array( 'specific_products', 'categories', 'all' ), true )
+				? $rule['scope']
+				: 'specific_products';
+
+			$rule_id = isset( $rule['id'] ) && '' !== trim( (string) $rule['id'] ) ? sanitize_key( $rule['id'] ) : 'rule_' . $rule_idx;
+			while ( in_array( $rule_id, $used_ids, true ) ) {
+				$rule_idx++;
+				$rule_id = 'rule_' . $rule_idx;
+			}
+			$used_ids[] = $rule_id;
+
+			if ( '' === $label ) {
+				/* translators: %d: rule number */
+				$label = sprintf( __( 'Product Field Rule #%d', 'funnelcrafts' ), $rule_idx );
+			}
+
+			$clean_rules[] = array(
+				'id'           => $rule_id,
+				'label'        => $label,
+				'enabled'      => ! empty( $rule['enabled'] ),
+				'scope'        => $scope,
+				'product_ids'  => $pids,
+				'category_ids' => $cids,
+				'fields'       => $fields,
+				'migrated'     => false,
+			);
+			$rule_idx++;
+		}
+
+		return $clean_rules;
+	}
+
+	/**
+	 * Resolve all active WooCommerce Product IDs in the current Single Product or Catalog Direct Checkout context.
+	 *
+	 * @return int[]
+	 */
+	public static function get_active_product_ids() {
+		$pids = array();
+
+		if ( self::$current_product_id > 0 ) {
+			$pids[] = self::$current_product_id;
+		}
+
+		if ( ! empty( $_POST['wcipc_sp_product_id'] ) && self::$instance ) {
+			$raw_pid = intval( wp_unslash( $_POST['wcipc_sp_product_id'] ) );
+			$raw_sig = isset( $_POST['wcipc_sp_sig'] ) ? sanitize_text_field( wp_unslash( $_POST['wcipc_sp_sig'] ) ) : '';
+			$auth_id = self::$instance->resolve_authorized_sp_product_id( $raw_pid, $raw_sig );
+			if ( $auth_id > 0 ) {
+				$pids[] = $auth_id;
+			}
+		} elseif ( wp_doing_ajax() && ! empty( $_POST['post_data'] ) && is_string( $_POST['post_data'] ) && self::$instance ) {
+			$posted = array();
+			parse_str( wp_unslash( $_POST['post_data'] ), $posted );
+			if ( ! empty( $posted['wcipc_sp_product_id'] ) ) {
+				$raw_pid = intval( $posted['wcipc_sp_product_id'] );
+				$raw_sig = isset( $posted['wcipc_sp_sig'] ) ? sanitize_text_field( (string) $posted['wcipc_sp_sig'] ) : '';
+				$auth_id = self::$instance->resolve_authorized_sp_product_id( $raw_pid, $raw_sig );
+				if ( $auth_id > 0 ) {
+					$pids[] = $auth_id;
+				}
+			}
+		}
+
+		if ( function_exists( 'is_product' ) && is_product() && did_action( 'wp' ) ) {
+			$q_id = intval( get_queried_object_id() );
+			if ( $q_id > 0 ) {
+				$pids[] = $q_id;
+			}
+		}
+
+		if ( function_exists( 'WC' ) && WC()->cart && ! WC()->cart->is_empty() ) {
+			foreach ( WC()->cart->get_cart() as $cart_item ) {
+				if ( ! empty( $cart_item['product_id'] ) ) {
+					$pids[] = intval( $cart_item['product_id'] );
+				}
+			}
+		}
+
+		if ( empty( $pids ) && function_exists( 'WC' ) && WC()->session ) {
+			$sess_pid = intval( WC()->session->get( 'wcipc_sp_active_product_id', 0 ) );
+			if ( $sess_pid > 0 ) {
+				$pids[] = $sess_pid;
+			}
+		}
+
+		return array_values( array_unique( array_filter( array_map( 'intval', $pids ) ) ) );
+	}
+
+	/**
+	 * Fetch direct per-product custom fields stored in post meta `_wcipc_sp_custom_fields`.
+	 */
+	public static function get_product_own_custom_fields( $product_id ) {
+		$product_id = intval( $product_id );
+		if ( $product_id <= 0 ) {
+			return array();
+		}
+		$raw = get_post_meta( $product_id, '_wcipc_sp_custom_fields', true );
+		if ( empty( $raw ) || ! is_array( $raw ) ) {
+			return array();
+		}
+		$used_keys = array();
+		return self::sanitize_custom_fields_list( $raw, 'wcipc_sp_cf_', $used_keys, 120 );
+	}
+
+	/**
+	 * Collect applicable custom checkout fields (Size, Color & Custom Selections) for specific product IDs.
+	 * Never applies fields globally unless a rule explicitly has scope === 'all'.
+	 */
+	public static function get_custom_fields_for_products( array $product_ids ) {
+		$product_ids = array_values( array_unique( array_filter( array_map( 'intval', $product_ids ) ) ) );
+		$sp          = self::get_settings();
+		$rules       = isset( $sp['product_rules'] ) && is_array( $sp['product_rules'] ) ? $sp['product_rules'] : array();
+		$collected   = array();
+		$seen_keys   = array();
+
+		// Pre-resolve product category IDs (including ancestors) once if any category rule exists.
+		$product_cat_map = null;
+
+		foreach ( $rules as $rule ) {
+			if ( empty( $rule['enabled'] ) || empty( $rule['fields'] ) || ! is_array( $rule['fields'] ) ) {
+				continue;
+			}
+
+			$scope   = isset( $rule['scope'] ) ? $rule['scope'] : 'specific_products';
+			$matches = false;
+
+			if ( 'all' === $scope ) {
+				$matches = true;
+			} elseif ( 'specific_products' === $scope && ! empty( $product_ids ) ) {
+				$target_pids = isset( $rule['product_ids'] ) && is_array( $rule['product_ids'] ) ? array_map( 'intval', $rule['product_ids'] ) : array();
+				$matches     = ! empty( array_intersect( $product_ids, $target_pids ) );
+			} elseif ( 'categories' === $scope && ! empty( $product_ids ) ) {
+				$target_cids = isset( $rule['category_ids'] ) && is_array( $rule['category_ids'] ) ? array_map( 'intval', $rule['category_ids'] ) : array();
+				if ( ! empty( $target_cids ) ) {
+					if ( null === $product_cat_map ) {
+						$product_cat_map = array();
+						foreach ( $product_ids as $pid ) {
+							$term_ids = function_exists( 'wc_get_product_term_ids' ) ? wc_get_product_term_ids( $pid, 'product_cat' ) : array();
+							foreach ( $term_ids as $tid ) {
+								$product_cat_map[] = intval( $tid );
+								foreach ( get_ancestors( intval( $tid ), 'product_cat' ) as $anc_id ) {
+									$product_cat_map[] = intval( $anc_id );
+								}
+							}
+						}
+						$product_cat_map = array_values( array_unique( $product_cat_map ) );
+					}
+					$matches = ! empty( array_intersect( $product_cat_map, $target_cids ) );
+				}
+			}
+
+			if ( ! $matches ) {
+				continue;
+			}
+
+			foreach ( $rule['fields'] as $field ) {
+				$fkey = isset( $field['key'] ) ? sanitize_key( $field['key'] ) : '';
+				if ( '' === $fkey || isset( $seen_keys[ $fkey ] ) ) {
+					continue;
+				}
+				$seen_keys[ $fkey ] = true;
+				$collected[]        = $field;
+			}
+		}
+
+		// Merge per-product Edit Product fields (`_wcipc_sp_custom_fields`) for matching products.
+		foreach ( $product_ids as $pid ) {
+			$own_fields = self::get_product_own_custom_fields( $pid );
+			foreach ( $own_fields as $field ) {
+				$fkey = isset( $field['key'] ) ? sanitize_key( $field['key'] ) : '';
+				if ( '' === $fkey || isset( $seen_keys[ $fkey ] ) ) {
+					continue;
+				}
+				$seen_keys[ $fkey ] = true;
+				$collected[]        = $field;
+			}
+		}
+
+		return $collected;
 	}
 
 	/**
@@ -375,13 +712,17 @@ class WCIPC_Single_Product {
 			$strict_billing[ $field_key ] = $row;
 		}
 
+		$active_pids   = self::get_active_product_ids();
+		$custom_fields = self::get_custom_fields_for_products( $active_pids );
+
 		return array(
 			'enabled'                => true,
 			'hide_additional_info'   => true,
 			'hide_shipping_info'     => true,
 			'simplify_order_review'  => ! empty( $sp['simplify_order_review'] ),
+			'form_columns'           => ( isset( $sp['form_columns'] ) && '2' === strval( $sp['form_columns'] ) ) ? '2' : '1',
 			'billing_fields'         => $strict_billing,
-			'custom_fields'          => is_array( $sp['custom_fields'] ?? null ) ? $sp['custom_fields'] : array(),
+			'custom_fields'          => $custom_fields,
 			'title_billing'          => (string) $sp['form_heading'],
 			'title_your_order'       => '',
 			'title_additional_info'  => '',
@@ -658,7 +999,8 @@ class WCIPC_Single_Product {
 		$settings               = self::get_settings();
 		$accent                 = sanitize_hex_color( $settings['accent_color'] ?? '#ea580c' ) ?: '#ea580c';
 
-		$wrapper_cls = 'wcipc-sp-checkout-wrapper wcipc-custom-checkout-active wcipc-no-shipping';
+		$col_cls     = ( isset( $settings['form_columns'] ) && '2' === strval( $settings['form_columns'] ) ) ? 'wcipc-layout-2col' : 'wcipc-layout-1col';
+		$wrapper_cls = 'wcipc-sp-checkout-wrapper wcipc-custom-checkout-active wcipc-no-shipping ' . $col_cls;
 		if ( ! empty( $settings['simplify_order_review'] ) ) {
 			$wrapper_cls .= ' wcipc-simplified-order';
 			remove_action( 'woocommerce_checkout_terms_and_conditions', 'wc_checkout_privacy_policy_text', 20 );
@@ -955,6 +1297,9 @@ class WCIPC_Single_Product {
 		$attrs   = self::parse_posted_variation_attrs( $posted['wcipc_sp_variation_attrs'] ?? '' );
 
 		if ( $pid > 0 ) {
+			self::$current_product_id = $pid;
+			self::$current_var_id     = $vid;
+			self::$current_qty        = $qty;
 			$this->sync_single_product_cart( $pid, $vid, $qty, false, $attrs );
 		}
 	}
@@ -978,6 +1323,9 @@ class WCIPC_Single_Product {
 		$attrs   = isset( $_POST['wcipc_sp_variation_attrs'] ) ? self::parse_posted_variation_attrs( wp_unslash( $_POST['wcipc_sp_variation_attrs'] ) ) : array();
 
 		if ( $pid > 0 ) {
+			self::$current_product_id = $pid;
+			self::$current_var_id     = $vid;
+			self::$current_qty        = $qty;
 			$this->sync_single_product_cart( $pid, $vid, $qty, false, $attrs );
 		}
 	}
@@ -1254,6 +1602,29 @@ class WCIPC_Single_Product {
 	}
 
 	/**
+	 * Ensure WooCommerce zoom & lightbox theme support is declared on single product pages
+	 * (including FSE Block themes & Blank Canvas mode) whenever gallery zoom is enabled.
+	 */
+	public function ensure_gallery_zoom_theme_support() {
+		if ( is_admin() || wp_doing_ajax() || ! $this->is_authorized() ) {
+			return;
+		}
+		if ( ! function_exists( 'is_product' ) || ! is_product() ) {
+			return;
+		}
+		$settings = self::get_settings();
+		if ( empty( $settings['gallery_zoom'] ) || $this->is_gallery_slider_active_for_product( null ) ) {
+			return;
+		}
+		if ( ! current_theme_supports( 'wc-product-gallery-zoom' ) ) {
+			add_theme_support( 'wc-product-gallery-zoom' );
+		}
+		if ( ! current_theme_supports( 'wc-product-gallery-lightbox' ) ) {
+			add_theme_support( 'wc-product-gallery-lightbox' );
+		}
+	}
+
+	/**
 	 * Add body classes on active Single Product Direct Checkout pages.
 	 */
 	public function add_body_classes( $classes ) {
@@ -1261,11 +1632,14 @@ class WCIPC_Single_Product {
 			return $classes;
 		}
 		if ( function_exists( 'is_product' ) && is_product() ) {
+			$settings = self::get_settings();
 			if ( $this->is_gallery_slider_active_for_product( null ) ) {
 				$classes[] = 'wcipc-sp-gallery-slider';
 			}
+			if ( ! empty( $settings['gallery_zoom'] ) ) {
+				$classes[] = 'wcipc-sp-zoom-enabled';
+			}
 			if ( self::is_active_context() ) {
-				$settings  = self::get_settings();
 				$classes[] = 'wcipc-sp-checkout-page';
 				if ( ! empty( $settings['hide_add_to_cart'] ) ) {
 					$classes[] = 'wcipc-sp-hide-atc';
@@ -1288,16 +1662,30 @@ class WCIPC_Single_Product {
 		if ( ! $this->is_authorized() ) {
 			return;
 		}
+		$sp_settings       = self::get_settings();
+		$zoom_enabled      = ! empty( $sp_settings['gallery_zoom'] );
 		$is_sp_pg          = ( function_exists( 'is_product' ) && is_product() );
 		$is_gallery_active = $is_sp_pg && $this->is_gallery_slider_active_for_product( null );
 		$is_active_ctx     = self::is_active_context();
 
-		if ( $is_gallery_active ) {
+		if ( $is_sp_pg && ( $is_gallery_active || $zoom_enabled ) ) {
 			if ( class_exists( 'SwiftSlide_Shortcode' ) ) {
 				SwiftSlide_Shortcode::ensure_assets_registered();
 			}
 			wp_enqueue_style( 'swiftslide-frontend' );
 			wp_enqueue_script( 'swiftslide-frontend' );
+			if ( $zoom_enabled && ! $is_gallery_active ) {
+				foreach ( array( 'photoswipe', 'photoswipe-default-skin' ) as $ps_style ) {
+					if ( wp_style_is( $ps_style, 'registered' ) ) {
+						wp_enqueue_style( $ps_style );
+					}
+				}
+				foreach ( array( 'zoom', 'photoswipe-ui-default', 'wc-single-product' ) as $zoom_script ) {
+					if ( wp_script_is( $zoom_script, 'registered' ) ) {
+						wp_enqueue_script( $zoom_script );
+					}
+				}
+			}
 		}
 
 		if ( ! $is_active_ctx ) {
@@ -1523,45 +1911,19 @@ class WCIPC_Single_Product {
 			);
 		}
 
-		// 2. Sanitize additional custom checkout fields (Size, Color & any extra Select/Radio/Text fields).
-		$posted_custom = isset( $posted['wcipc_sp_custom_fields'] ) && is_array( $posted['wcipc_sp_custom_fields'] ) ? $posted['wcipc_sp_custom_fields'] : array();
-		$clean_custom  = array();
-		$allowed_types = array( 'select', 'wcipc_radio_icon', 'radio', 'text', 'textarea' );
-		$used_keys     = array();
-		$cf_index      = 1;
-
-		foreach ( $posted_custom as $row ) {
-			$label = isset( $row['label'] ) ? sanitize_text_field( trim( (string) $row['label'] ) ) : '';
-			if ( '' === $label ) {
-				continue;
-			}
-
-			$raw_key = isset( $row['key'] ) && '' !== trim( (string) $row['key'] ) ? sanitize_key( $row['key'] ) : sanitize_key( 'wcipc_sp_cf_' . $label );
-			if ( '' === $raw_key || strpos( $raw_key, 'wcipc_sp_cf_' ) !== 0 ) {
-				$raw_key = 'wcipc_sp_cf_' . sanitize_key( $raw_key ?: 'field_' . $cf_index );
-			}
-			while ( in_array( $raw_key, $used_keys, true ) ) {
-				$raw_key .= '_' . $cf_index;
-				$cf_index++;
-			}
-			$used_keys[] = $raw_key;
-
-			$type = isset( $row['type'] ) && in_array( $row['type'], $allowed_types, true ) ? $row['type'] : 'select';
-
-			$clean_custom[] = array(
-				'key'         => $raw_key,
-				'label'       => $label,
-				'type'        => $type,
-				'default'     => isset( $row['default'] ) ? sanitize_text_field( trim( (string) $row['default'] ) ) : '',
-				'placeholder' => isset( $row['placeholder'] ) ? sanitize_text_field( $row['placeholder'] ) : '',
-				'options'     => isset( $row['options'] ) ? sanitize_textarea_field( $row['options'] ) : '',
-				'required'    => ! empty( $row['required'] ),
-				'width'       => ( isset( $row['width'] ) && 'half' === $row['width'] ) ? 'half' : 'full',
-				'priority'    => isset( $row['priority'] ) && '' !== $row['priority'] ? intval( $row['priority'] ) : ( 120 + ( $cf_index * 10 ) ),
-				'crm_key'     => class_exists( 'WCIPC_Checkout_Customizer' ) ? WCIPC_Checkout_Customizer::sanitize_crm_key( $row['crm_key'] ?? 'auto' ) : 'auto',
-			);
-			$cf_index++;
+		// 2. Sanitize product-specific custom checkout field rules (Size, Color & Custom Selections).
+		$clean_custom = array();
+		$clean_rules  = array();
+		if ( ! empty( $posted['wcipc_sp_rules_submitted'] ) || isset( $posted['wcipc_sp_product_rules'] ) ) {
+			$clean_rules = self::sanitize_product_rules( $posted['wcipc_sp_product_rules'] ?? array() );
+		} else {
+			$existing_sp = self::get_settings();
+			$clean_rules = isset( $existing_sp['product_rules'] ) && is_array( $existing_sp['product_rules'] )
+				? $existing_sp['product_rules']
+				: array();
 		}
+
+		$form_columns = ( isset( $posted['wcipc_sp_form_columns'] ) && '2' === strval( $posted['wcipc_sp_form_columns'] ) ) ? '2' : '1';
 
 		// 3. Sanitize Thank You Page action buttons.
 		$clean_buttons = array();
@@ -1593,12 +1955,14 @@ class WCIPC_Single_Product {
 			'placement'            => $placement,
 			'hide_add_to_cart'     => ! empty( $posted['wcipc_sp_hide_atc'] ),
 			'landing_canvas'       => ! empty( $posted['wcipc_sp_landing_canvas'] ),
+			'form_columns'         => $form_columns,
 			'show_product_bar'     => ! empty( $posted['wcipc_sp_show_product_bar'] ),
 			'show_qty_control'     => ! empty( $posted['wcipc_sp_show_qty'] ),
 			'simplify_order_review' => ! empty( $posted['wcipc_sp_simplify_order'] ),
 			'form_heading'         => isset( $posted['wcipc_sp_form_heading'] ) ? sanitize_text_field( $posted['wcipc_sp_form_heading'] ) : '',
 			'billing_fields'       => $clean_billing,
 			'custom_fields'        => $clean_custom,
+			'product_rules'        => $clean_rules,
 			'label_shipping'       => isset( $posted['wcipc_sp_label_shipping'] ) ? sanitize_text_field( $posted['wcipc_sp_label_shipping'] ) : '',
 			'label_product'        => isset( $posted['wcipc_sp_label_product'] ) ? sanitize_text_field( $posted['wcipc_sp_label_product'] ) : '',
 			'label_total'          => isset( $posted['wcipc_sp_label_total'] ) ? sanitize_text_field( $posted['wcipc_sp_label_total'] ) : '',
@@ -1649,5 +2013,244 @@ class WCIPC_Single_Product {
 			)
 		);
 		exit;
+	}
+
+	/**
+	 * Register "FunnelCrafts Fields" tab inside WooCommerce Edit Product -> Product data metabox.
+	 */
+	public function add_product_data_tab( $tabs ) {
+		if ( ! $this->is_authorized() ) {
+			return $tabs;
+		}
+		$tabs['funnelcrafts_fields'] = array(
+			'label'    => __( 'FunnelCrafts Fields', 'funnelcrafts' ),
+			'target'   => 'wcipc_product_custom_fields_panel',
+			'class'    => array( 'show_if_simple', 'show_if_variable' ),
+			'priority' => 65,
+		);
+		return $tabs;
+	}
+
+	/**
+	 * Render per-product Size, Color & Custom Selections editor inside WooCommerce Edit Product.
+	 */
+	public function render_product_data_panel() {
+		global $post;
+		if ( ! $post || ! $this->is_authorized() ) {
+			return;
+		}
+
+		$product_id    = intval( $post->ID );
+		$own_fields    = self::get_product_own_custom_fields( $product_id );
+		$sp            = self::get_settings();
+		$matching_rules = array();
+		$term_ids      = function_exists( 'wc_get_product_term_ids' ) ? wc_get_product_term_ids( $product_id, 'product_cat' ) : array();
+		$all_cat_ids   = array();
+		foreach ( $term_ids as $tid ) {
+			$all_cat_ids[] = intval( $tid );
+			foreach ( get_ancestors( intval( $tid ), 'product_cat' ) as $anc_id ) {
+				$all_cat_ids[] = intval( $anc_id );
+			}
+		}
+
+		foreach ( (array) ( $sp['product_rules'] ?? array() ) as $rule ) {
+			if ( empty( $rule['enabled'] ) || empty( $rule['fields'] ) ) {
+				continue;
+			}
+			$scope = $rule['scope'] ?? 'specific_products';
+			if (
+				'all' === $scope ||
+				( 'specific_products' === $scope && in_array( $product_id, array_map( 'intval', (array) ( $rule['product_ids'] ?? array() ) ), true ) ) ||
+				( 'categories' === $scope && ! empty( array_intersect( $all_cat_ids, array_map( 'intval', (array) ( $rule['category_ids'] ?? array() ) ) ) ) )
+			) {
+				$matching_rules[] = $rule;
+			}
+		}
+
+		$field_types = array(
+			'select'           => __( 'Dropdown Select', 'funnelcrafts' ),
+			'wcipc_radio_icon' => __( 'Visual Swatch Pills', 'funnelcrafts' ),
+			'radio'            => __( 'Radio Buttons', 'funnelcrafts' ),
+			'text'             => __( 'Single Line Text', 'funnelcrafts' ),
+			'textarea'         => __( 'Multi-line Note', 'funnelcrafts' ),
+		);
+		$crm_options = class_exists( 'WCIPC_Checkout_Customizer' ) ? WCIPC_Checkout_Customizer::get_crm_key_options() : array();
+		$studio_url  = admin_url( 'admin.php?page=wc-instant-checkout&view=product_checkout#wcipc-sp-product-rules' );
+		?>
+		<div id="wcipc_product_custom_fields_panel" class="panel woocommerce_options_panel hidden wcipc-wc-prod-panel">
+			<?php wp_nonce_field( 'wcipc_save_product_meta_fields', 'wcipc_product_meta_nonce' ); ?>
+			<div class="wcipc-wc-prod-inner">
+				<div class="wcipc-wc-prod-head">
+					<div>
+						<strong><?php esc_html_e( 'FunnelCrafts — Additional Checkout Fields (Size, Color & Custom)', 'funnelcrafts' ); ?></strong>
+						<p class="description" style="margin:3px 0 0;">
+							<?php
+							printf(
+								/* translators: %d: product ID */
+								esc_html__( 'Fields added here show ONLY on Product #%d during Product Direct Checkout (not globally on other products).', 'funnelcrafts' ),
+								$product_id
+							);
+							?>
+						</p>
+					</div>
+					<a href="<?php echo esc_url( $studio_url ); ?>" class="button button-small" target="_blank" rel="noopener">
+						<?php esc_html_e( 'Manage Global Rules', 'funnelcrafts' ); ?>
+					</a>
+				</div>
+
+				<?php if ( ! empty( $matching_rules ) ) : ?>
+					<div class="wcipc-wc-prod-rule-note">
+						<strong><?php esc_html_e( 'Active FunnelCrafts Rules matching this product:', 'funnelcrafts' ); ?></strong>
+						<?php
+						$rule_labels = array();
+						foreach ( $matching_rules as $mr ) {
+							$rule_labels[] = sprintf( '%s (%d %s)', $mr['label'], count( $mr['fields'] ), _n( 'field', 'fields', count( $mr['fields'] ), 'funnelcrafts' ) );
+						}
+						echo esc_html( implode( ' • ', $rule_labels ) );
+						?>
+					</div>
+				<?php endif; ?>
+
+				<div class="wcipc-wc-prod-actions">
+					<button type="button" class="button wcipc-wc-add-field-btn" data-preset="size"><?php esc_html_e( '+ Add Size', 'funnelcrafts' ); ?></button>
+					<button type="button" class="button wcipc-wc-add-field-btn" data-preset="color"><?php esc_html_e( '+ Add Color', 'funnelcrafts' ); ?></button>
+					<button type="button" class="button wcipc-wc-add-field-btn" data-preset="blank"><?php esc_html_e( '+ Add Custom Field', 'funnelcrafts' ); ?></button>
+				</div>
+
+				<div class="wcipc-wc-prod-rows" id="wcipc-wc-prod-fields-list" data-next-idx="<?php echo esc_attr( count( $own_fields ) ); ?>">
+					<?php if ( empty( $own_fields ) ) : ?>
+						<p class="wcipc-wc-prod-empty"><?php esc_html_e( 'No product-only fields added yet. Click "+ Add Size", "+ Add Color", or "+ Add Custom Field" above.', 'funnelcrafts' ); ?></p>
+					<?php else : ?>
+						<?php foreach ( $own_fields as $idx => $cf ) : ?>
+							<div class="wcipc-wc-prod-row">
+								<input type="hidden" name="wcipc_prod_cf[<?php echo esc_attr( $idx ); ?>][key]" value="<?php echo esc_attr( $cf['key'] ); ?>">
+								<div class="wcipc-wc-prod-grid">
+									<p>
+										<label><?php esc_html_e( 'Field Label', 'funnelcrafts' ); ?></label>
+										<input type="text" class="widefat" name="wcipc_prod_cf[<?php echo esc_attr( $idx ); ?>][label]" value="<?php echo esc_attr( $cf['label'] ); ?>" placeholder="e.g. সাইজ (Size)">
+									</p>
+									<p>
+										<label><?php esc_html_e( 'Field Type', 'funnelcrafts' ); ?></label>
+										<select class="widefat" name="wcipc_prod_cf[<?php echo esc_attr( $idx ); ?>][type]">
+											<?php foreach ( $field_types as $tk => $tl ) : ?>
+												<option value="<?php echo esc_attr( $tk ); ?>" <?php selected( $cf['type'], $tk ); ?>><?php echo esc_html( $tl ); ?></option>
+											<?php endforeach; ?>
+										</select>
+									</p>
+									<p>
+										<label><?php esc_html_e( 'Options (comma or line)', 'funnelcrafts' ); ?></label>
+										<textarea class="widefat" rows="2" name="wcipc_prod_cf[<?php echo esc_attr( $idx ); ?>][options]" placeholder="S, M, L, XL"><?php echo esc_textarea( $cf['options'] ?? '' ); ?></textarea>
+									</p>
+									<p>
+										<label><?php esc_html_e( 'Default / Width / CRM', 'funnelcrafts' ); ?></label>
+										<span class="wcipc-wc-inline-mini">
+											<input type="text" class="small-text" style="width:90px;" name="wcipc_prod_cf[<?php echo esc_attr( $idx ); ?>][default]" value="<?php echo esc_attr( $cf['default'] ?? '' ); ?>" placeholder="<?php esc_attr_e( 'Default', 'funnelcrafts' ); ?>">
+											<select name="wcipc_prod_cf[<?php echo esc_attr( $idx ); ?>][width]">
+												<option value="full" <?php selected( $cf['width'] ?? 'full', 'full' ); ?>><?php esc_html_e( 'Full', 'funnelcrafts' ); ?></option>
+												<option value="half" <?php selected( $cf['width'] ?? 'full', 'half' ); ?>><?php esc_html_e( 'Half', 'funnelcrafts' ); ?></option>
+											</select>
+											<?php if ( ! empty( $crm_options ) ) : ?>
+												<select name="wcipc_prod_cf[<?php echo esc_attr( $idx ); ?>][crm_key]">
+													<?php foreach ( $crm_options as $ck => $cl ) : ?>
+														<option value="<?php echo esc_attr( $ck ); ?>" <?php selected( $cf['crm_key'] ?? 'auto', $ck ); ?>><?php echo esc_html( $cl ); ?></option>
+													<?php endforeach; ?>
+												</select>
+											<?php endif; ?>
+										</span>
+									</p>
+									<p class="wcipc-wc-prod-row-end">
+										<label style="display:inline-flex;align-items:center;gap:5px;margin-top:20px;">
+											<input type="checkbox" name="wcipc_prod_cf[<?php echo esc_attr( $idx ); ?>][required]" value="1" <?php checked( ! empty( $cf['required'] ) ); ?>>
+											<?php esc_html_e( 'Required', 'funnelcrafts' ); ?>
+										</label>
+										<button type="button" class="button-link-delete wcipc-wc-del-field" style="margin-top:18px;"><?php esc_html_e( 'Remove', 'funnelcrafts' ); ?></button>
+									</p>
+								</div>
+							</div>
+						<?php endforeach; ?>
+					<?php endif; ?>
+				</div>
+			</div>
+			<style>
+				.wcipc-wc-prod-inner { padding: 14px 16px; }
+				.wcipc-wc-prod-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:12px; }
+				.wcipc-wc-prod-rule-note { background:#eff6ff; border:1px solid #bfdbfe; border-radius:6px; padding:8px 12px; margin-bottom:12px; color:#1e40af; font-size:12.5px; }
+				.wcipc-wc-prod-actions { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+				.wcipc-wc-prod-empty { color:#64748b; font-style:italic; margin:8px 0; }
+				.wcipc-wc-prod-row { border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px; margin-bottom:10px; background:#f8fafc; }
+				.wcipc-wc-prod-grid { display:grid; grid-template-columns: 1.1fr 0.9fr 1.3fr 1.2fr auto; gap:10px; align-items:start; }
+				.wcipc-wc-prod-grid p { margin:0 !important; padding:0 !important; float:none !important; width:auto !important; }
+				.wcipc-wc-prod-grid label { display:block !important; float:none !important; width:auto !important; margin:0 0 4px !important; font-weight:600; font-size:11.5px; }
+				.wcipc-wc-inline-mini { display:flex; gap:4px; flex-wrap:wrap; }
+				.wcipc-wc-prod-row-end { display:flex; flex-direction:column; align-items:flex-end; gap:4px; }
+				@media (max-width: 1100px) { .wcipc-wc-prod-grid { grid-template-columns: 1fr 1fr; } }
+			</style>
+			<script>
+			jQuery(function ($) {
+				var $wrap = $('#wcipc-wc-prod-fields-list');
+				if (!$wrap.length) return;
+				var pid = <?php echo intval( $product_id ); ?>;
+				var typeOpts = <?php echo wp_json_encode( $field_types ); ?>;
+				var crmOpts  = <?php echo wp_json_encode( $crm_options ); ?>;
+				var presets  = {
+					size:  { label: 'সাইজ নির্বাচন করুন (Size)', type: 'wcipc_radio_icon', options: 'S, M, L, XL', required: true },
+					color: { label: 'কালার নির্বাচন করুন (Color)', type: 'wcipc_radio_icon', options: 'Black, White, Navy Blue', required: true },
+					blank: { label: '', type: 'select', options: '', required: false }
+				};
+				function buildSelect(name, map, sel) {
+					var h = '<select name="' + name + '" class="widefat">';
+					$.each(map, function (k, v) {
+						h += '<option value="' + k + '"' + (k === sel ? ' selected' : '') + '>' + $('<div>').text(v).html() + '</option>';
+					});
+					return h + '</select>';
+				}
+				$(document).on('click', '.wcipc-wc-add-field-btn', function () {
+					var preset = presets[$(this).data('preset')] || presets.blank;
+					var idx = parseInt($wrap.attr('data-next-idx') || '0', 10);
+					$wrap.attr('data-next-idx', idx + 1);
+					$wrap.find('.wcipc-wc-prod-empty').remove();
+					var uniqKey = 'wcipc_sp_cf_p' + pid + '_' + Date.now() + '_' + idx;
+					var html = '<div class="wcipc-wc-prod-row">' +
+						'<input type="hidden" name="wcipc_prod_cf[' + idx + '][key]" value="' + uniqKey + '">' +
+						'<div class="wcipc-wc-prod-grid">' +
+							'<p><label><?php echo esc_js( __( 'Field Label', 'funnelcrafts' ) ); ?></label><input type="text" class="widefat" name="wcipc_prod_cf[' + idx + '][label]" value="' + $('<div>').text(preset.label).html() + '" placeholder="e.g. সাইজ (Size)"></p>' +
+							'<p><label><?php echo esc_js( __( 'Field Type', 'funnelcrafts' ) ); ?></label>' + buildSelect('wcipc_prod_cf[' + idx + '][type]', typeOpts, preset.type) + '</p>' +
+							'<p><label><?php echo esc_js( __( 'Options (comma or line)', 'funnelcrafts' ) ); ?></label><textarea class="widefat" rows="2" name="wcipc_prod_cf[' + idx + '][options]" placeholder="S, M, L, XL">' + $('<div>').text(preset.options).html() + '</textarea></p>' +
+							'<p><label><?php echo esc_js( __( 'Default / Width / CRM', 'funnelcrafts' ) ); ?></label><span class="wcipc-wc-inline-mini">' +
+								'<input type="text" class="small-text" style="width:90px;" name="wcipc_prod_cf[' + idx + '][default]" value="" placeholder="<?php echo esc_js( __( 'Default', 'funnelcrafts' ) ); ?>">' +
+								'<select name="wcipc_prod_cf[' + idx + '][width]"><option value="full"><?php echo esc_js( __( 'Full', 'funnelcrafts' ) ); ?></option><option value="half"><?php echo esc_js( __( 'Half', 'funnelcrafts' ) ); ?></option></select>' +
+								($.isEmptyObject(crmOpts) ? '' : buildSelect('wcipc_prod_cf[' + idx + '][crm_key]', crmOpts, 'auto')) +
+							'</span></p>' +
+							'<p class="wcipc-wc-prod-row-end"><label style="display:inline-flex;align-items:center;gap:5px;margin-top:20px;"><input type="checkbox" name="wcipc_prod_cf[' + idx + '][required]" value="1"' + (preset.required ? ' checked' : '') + '> <?php echo esc_js( __( 'Required', 'funnelcrafts' ) ); ?></label><button type="button" class="button-link-delete wcipc-wc-del-field" style="margin-top:18px;"><?php echo esc_js( __( 'Remove', 'funnelcrafts' ) ); ?></button></p>' +
+						'</div></div>';
+					$wrap.append(html);
+				});
+				$(document).on('click', '.wcipc-wc-del-field', function () {
+					$(this).closest('.wcipc-wc-prod-row').remove();
+				});
+			});
+			</script>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Persist per-product FunnelCrafts Custom Fields stored on WooCommerce Edit Product screen.
+	 */
+	public function save_product_data_fields( $post_id ) {
+		if ( ! $this->is_authorized() || ! current_user_can( 'edit_post', $post_id ) ) {
+			return;
+		}
+		if ( ! isset( $_POST['wcipc_product_meta_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['wcipc_product_meta_nonce'] ) ), 'wcipc_save_product_meta_fields' ) ) {
+			return;
+		}
+		$raw_fields = isset( $_POST['wcipc_prod_cf'] ) && is_array( $_POST['wcipc_prod_cf'] ) ? wp_unslash( $_POST['wcipc_prod_cf'] ) : array();
+		$used_keys  = array();
+		$clean      = self::sanitize_custom_fields_list( $raw_fields, 'wcipc_sp_cf_', $used_keys, 120 );
+		if ( empty( $clean ) ) {
+			delete_post_meta( $post_id, '_wcipc_sp_custom_fields' );
+		} else {
+			update_post_meta( $post_id, '_wcipc_sp_custom_fields', $clean );
+		}
 	}
 }

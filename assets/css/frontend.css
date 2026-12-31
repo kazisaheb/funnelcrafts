@@ -453,9 +453,122 @@ body.wcipc-custom-checkout-active .woocommerce-checkout-payment,
 
 .woocommerce .col2-set .col-1,
 .woocommerce-page .col2-set .col-1,
-#custom-direct-checkout-wrapper .col2-set .col-1 {
-	float: left;
-	width: 100%;
+#custom-direct-checkout-wrapper .col2-set .col-1,
+#custom-direct-checkout-wrapper .col2-set .col-2 {
+	float: none !important;
+	width: 100% !important;
+	max-width: 100% !important;
+	margin-left: 0 !important;
+	margin-right: 0 !important;
+}
+
+.wcipc-sp-hidden-fields {
+	display: none !important;
+	margin: 0 !important;
+	padding: 0 !important;
+}
+
+/* Explicit 1-Column Form Mode (overrides any multi-column theme styles) */
+#custom-direct-checkout-wrapper.wcipc-layout-1col form.checkout.woocommerce-checkout,
+body.wcipc-layout-1col #custom-direct-checkout-wrapper form.checkout.woocommerce-checkout {
+	display: block !important;
+}
+
+#custom-direct-checkout-wrapper.wcipc-layout-1col #customer_details,
+#custom-direct-checkout-wrapper.wcipc-layout-1col #order_review,
+#custom-direct-checkout-wrapper.wcipc-layout-1col #order_review_heading {
+	float: none !important;
+	width: 100% !important;
+	max-width: 100% !important;
+	margin-left: 0 !important;
+	margin-right: 0 !important;
+	clear: both !important;
+}
+
+/* Desktop 2-Column Checkout Form Mode (Left: Billing Details + Upsells; Right: Order Summary + CTA) */
+@media (min-width: 769px) {
+	#custom-direct-checkout-wrapper.wcipc-layout-2col form.checkout.woocommerce-checkout,
+	body.wcipc-layout-2col #custom-direct-checkout-wrapper form.checkout.woocommerce-checkout {
+		display: grid !important;
+		grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr) !important;
+		column-gap: 24px !important;
+		row-gap: 20px !important;
+		align-items: start !important;
+	}
+
+	#custom-direct-checkout-wrapper.wcipc-layout-2col form.checkout.woocommerce-checkout > * {
+		grid-column: 1 / -1;
+	}
+
+	#custom-direct-checkout-wrapper.wcipc-layout-2col form.checkout.woocommerce-checkout > .custom-product-selector:not(.wcipc-upsell-selector),
+	#custom-direct-checkout-wrapper.wcipc-layout-2col form.checkout.woocommerce-checkout > .wcipc-sp-product-bar,
+	#custom-direct-checkout-wrapper.wcipc-layout-2col form.checkout.woocommerce-checkout > .woocommerce-NoticeGroup,
+	#custom-direct-checkout-wrapper.wcipc-layout-2col form.checkout.woocommerce-checkout > .woocommerce-error,
+	#custom-direct-checkout-wrapper.wcipc-layout-2col form.checkout.woocommerce-checkout > .woocommerce-message {
+		grid-column: 1 / -1 !important;
+		width: 100% !important;
+		float: none !important;
+		margin-bottom: 0 !important;
+	}
+
+	#custom-direct-checkout-wrapper.wcipc-layout-2col form.checkout.woocommerce-checkout > #customer_details {
+		grid-column: 1 !important;
+		width: 100% !important;
+		max-width: 100% !important;
+		float: none !important;
+		margin: 0 !important;
+		padding: 0 !important;
+	}
+
+	#custom-direct-checkout-wrapper.wcipc-layout-2col:not(.wcipc-simplified-order) form.checkout.woocommerce-checkout:has(> #order_review_heading) > #customer_details {
+		grid-row: span 2;
+	}
+
+	#custom-direct-checkout-wrapper.wcipc-layout-2col form.checkout.woocommerce-checkout > #order_review_heading {
+		grid-column: 2 !important;
+		width: 100% !important;
+		float: none !important;
+		margin: 0 !important;
+		clear: none !important;
+	}
+
+	#custom-direct-checkout-wrapper.wcipc-layout-2col form.checkout.woocommerce-checkout > #order_review {
+		grid-column: 2 !important;
+		width: 100% !important;
+		max-width: 100% !important;
+		float: none !important;
+		margin: 0 !important;
+		clear: none !important;
+	}
+
+	#custom-direct-checkout-wrapper.wcipc-layout-2col #customer_details .wcipc-upsell-selector {
+		margin: 20px 0 0 0 !important;
+	}
+
+	#custom-direct-checkout-wrapper.wcipc-layout-2col #customer_details .wcipc-upsell-list.is-layout-horizontal {
+		grid-template-columns: minmax(0, 1fr) !important;
+	}
+}
+
+/* Mobile Always 1-Column Regardless of Desktop Layout Selection */
+@media (max-width: 768px) {
+	#custom-direct-checkout-wrapper.wcipc-layout-2col form.checkout.woocommerce-checkout,
+	body.wcipc-layout-2col #custom-direct-checkout-wrapper form.checkout.woocommerce-checkout {
+		display: block !important;
+	}
+
+	#custom-direct-checkout-wrapper.wcipc-layout-2col #customer_details,
+	#custom-direct-checkout-wrapper.wcipc-layout-2col #order_review,
+	#custom-direct-checkout-wrapper.wcipc-layout-2col #order_review_heading {
+		width: 100% !important;
+		float: none !important;
+		margin-left: 0 !important;
+		margin-right: 0 !important;
+	}
+
+	#custom-direct-checkout-wrapper.wcipc-layout-2col #customer_details .wcipc-upsell-selector {
+		margin: 18px 0 20px 0 !important;
+	}
 }
 
 /* Smooth loading opacity during single-request product swap */
@@ -1049,6 +1162,12 @@ html body #custom-direct-checkout-wrapper #place_order {
 	max-width: 780px;
 	margin: 20px auto 38px auto !important;
 	padding: 0 4px;
+}
+
+@media (min-width: 769px) {
+	.wcipc-catalog-direct-wrapper.wcipc-layout-2col {
+		max-width: 1080px;
+	}
 }
 
 @media (max-width: 640px) {

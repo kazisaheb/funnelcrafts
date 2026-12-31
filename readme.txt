@@ -6,7 +6,7 @@ Tested up to: 6.7
 Requires PHP: 7.4
 WC requires at least: 7.0
 WC tested up to: 9.6
-Stable tag: 1.4.1
+Stable tag: 1.5.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -46,6 +46,12 @@ All-in-one WooCommerce conversion funnel & visual slider studio: one-page instan
 3. Activate **FunnelCrafts** and open **FunnelCrafts** from the WordPress admin sidebar.
 
 == Changelog ==
+
+= 1.5.0 =
+* Product-Specific Additional Fields (Size, Color & Custom Selections): assign Size/Color rules by searching products, quick-pasting Product IDs, selecting Product Categories, or editing per-product directly under WooCommerce -> Edit Product -> FunnelCrafts Fields (no forced global fields).
+* Desktop 1-Column / 2-Column Checkout Form View: choose 1 Column or 2 Columns on desktop in both Offer Funnels and Product/Catalog Direct Checkout; in 2 Columns mode, Upsell products automatically display in the Left Column under Billing Details while mobile always stays 1 column.
+* Product Gallery & Slider Zoom In/Out: restored hover zoom + added a floating Zoom trigger button and interactive Zoom In / Zoom Out lightbox viewer (plus/minus buttons, mouse wheel, double-tap, pinch-to-zoom, pan & slide switching) across both SwiftSlide gallery sliders and WooCommerce standard/block/canvas galleries.
+* Bug fix: removed duplicate variable product variation event bindings inside frontend.js click and AJAX handlers and ensured product-specific custom field rules never cross-cache across products.
 
 = 1.4.1 =
 * Fixed Slide Product Gallery Images settings layout & live preview sizing in Product Page Direct Checkout: constrained CSS Grid track widths with minmax(0, ...), bounded the Product preview stage width, isolated SwiftSlide viewport inline-size containment to prevent horizontal flex-track blowout, and fixed SVG ampersand encoding in sample preview slides.

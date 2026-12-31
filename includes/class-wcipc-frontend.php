@@ -18,6 +18,7 @@ class WCIPC_Frontend {
 	private $checkout_page_cache      = array();
 	private $admin_bar_node_added     = false;
 	private $admin_bar_styles_printed = false;
+	private $upsells_rendered         = false;
 	private static $using_block_tpl   = false;
 
 	public function __construct( WCIPC_License $license ) {
@@ -31,6 +32,7 @@ class WCIPC_Frontend {
 		add_shortcode( 'custom_product_checkout', array( $this, 'render_shortcode' ) );
 		add_shortcode( 'funnelcrafts_checkout', array( $this, 'render_shortcode' ) );
 		add_action( 'woocommerce_checkout_before_customer_details', array( $this, 'render_selector_cards' ), 5 );
+		add_action( 'woocommerce_checkout_billing', array( $this, 'render_upsell_cards' ), 99 );
 		add_action( 'woocommerce_checkout_after_customer_details', array( $this, 'render_upsell_cards' ), 10 );
 		add_action( 'woocommerce_before_checkout_process', array( $this, 'sync_cart_before_checkout_process' ), 1 );
 
@@ -1203,7 +1205,8 @@ class WCIPC_Frontend {
 			$cf_opts = array();
 		}
 
-		$wrapper_cls = 'wcipc-offer-wrapper';
+		$this->upsells_rendered = false;
+		$wrapper_cls            = 'wcipc-offer-wrapper';
 		if ( ! empty( $cf_opts['enabled'] ) ) {
 			$wrapper_cls .= ' wcipc-custom-checkout-active';
 			if ( ! empty( $cf_opts['hide_shipping_info'] ) ) {
@@ -1213,6 +1216,7 @@ class WCIPC_Frontend {
 				$wrapper_cls .= ' wcipc-simplified-order';
 				remove_action( 'woocommerce_checkout_terms_and_conditions', 'wc_checkout_privacy_policy_text', 20 );
 			}
+			$wrapper_cls .= ( isset( $cf_opts['form_columns'] ) && '2' === strval( $cf_opts['form_columns'] ) ) ? ' wcipc-layout-2col' : ' wcipc-layout-1col';
 		}
 
 		ob_start();
@@ -1270,6 +1274,7 @@ class WCIPC_Frontend {
 	 * Render product selection radio cards inside the WooCommerce checkout form (reusing pre-loaded WC_Product objects).
 	 */
 	public function render_selector_cards() {
+		$this->upsells_rendered = false;
 		if ( ! $this->is_authorized_build() || empty( $GLOBALS['wcipc_selector_data'] ) ) {
 			return;
 		}
@@ -1341,9 +1346,18 @@ class WCIPC_Frontend {
 	 * Shoppers can select 1 or more additional products using checkboxes; Subtotal & Total update automatically.
 	 */
 	public function render_upsell_cards() {
-		if ( ! $this->is_authorized_build() || empty( $GLOBALS['wcipc_selector_data'] ) ) {
+		if ( $this->upsells_rendered || ! $this->is_authorized_build() || empty( $GLOBALS['wcipc_selector_data'] ) ) {
 			return;
 		}
+
+		$cf_opts = class_exists( 'WCIPC_Checkout_Customizer' ) ? WCIPC_Checkout_Customizer::get_settings() : array();
+		$is_2col = ! empty( $cf_opts['enabled'] ) && isset( $cf_opts['form_columns'] ) && '2' === strval( $cf_opts['form_columns'] );
+
+		if ( doing_action( 'woocommerce_checkout_billing' ) && ! $is_2col ) {
+			return;
+		}
+
+		$this->upsells_rendered = true;
 
 		$data = $GLOBALS['wcipc_selector_data'];
 		if ( empty( $data['upsell_enabled'] ) || empty( $data['upsell_ids'] ) || ! is_array( $data['upsell_ids'] ) ) {

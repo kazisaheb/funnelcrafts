@@ -191,7 +191,8 @@ class SwiftSlide_Shortcode {
 			return '';
 		}
 
-		$settings = SwiftSlide_Sanitizer::build_product_media_slider_config( $slider_opts );
+		$settings                 = SwiftSlide_Sanitizer::build_product_media_slider_config( $slider_opts );
+		$settings['zoom_enabled'] = ( 'single' === $context && ! empty( $settings['zoom_enabled'] ) );
 
 		self::$instance_counter++;
 		$default_cls = ( 'catalog' === $context )
@@ -273,6 +274,7 @@ class SwiftSlide_Shortcode {
 			'arrowsMode'             => (string) $settings['arrows_mode'],
 			'showDots'               => (bool) $settings['show_dots'],
 			'keyboardNav'            => (bool) $settings['keyboard_nav'],
+			'zoomEnabled'            => ! empty( $settings['zoom_enabled'] ),
 		);
 
 		$inline_vars = sprintf(
@@ -295,6 +297,7 @@ class SwiftSlide_Shortcode {
 			$extra_class = ! empty( $tokens ) ? ' ' . implode( ' ', $tokens ) : '';
 		}
 		$arrows_cls       = 'ss-arrows-' . sanitize_html_class( $settings['arrows_mode'] );
+		$zoom_cls         = ! empty( $settings['zoom_enabled'] ) ? ' ss-zoom-enabled' : '';
 		$aria_label       = ! empty( $args['aria_label'] ) ? (string) $args['aria_label'] : __( 'Image Slider', 'funnelcrafts' );
 		$include_att_id   = ! empty( $args['include_attachment_id'] );
 		$slide_count      = count( $slides );
@@ -303,7 +306,7 @@ class SwiftSlide_Shortcode {
 		?>
 		<div
 			id="<?php echo esc_attr( $dom_id ); ?>"
-			class="swiftslide-root <?php echo esc_attr( $arrows_cls . $extra_class ); ?>"
+			class="swiftslide-root <?php echo esc_attr( $arrows_cls . $zoom_cls . $extra_class ); ?>"
 			style="<?php echo esc_attr( $inline_vars ); ?>"
 			data-swiftslide-config="<?php echo esc_attr( wp_json_encode( $js_config ) ); ?>"
 			role="region"
@@ -366,6 +369,12 @@ class SwiftSlide_Shortcode {
 					</button>
 					<button type="button" class="swiftslide-arrow swiftslide-next" aria-label="<?php esc_attr_e( 'Next slide', 'funnelcrafts' ); ?>">
 						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
+					</button>
+				<?php endif; ?>
+
+				<?php if ( ! empty( $settings['zoom_enabled'] ) ) : ?>
+					<button type="button" class="swiftslide-zoom-btn" aria-label="<?php esc_attr_e( 'Zoom in image', 'funnelcrafts' ); ?>" title="<?php esc_attr_e( 'Zoom In / Out', 'funnelcrafts' ); ?>">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="11" y1="8" x2="11" y2="14"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg>
 					</button>
 				<?php endif; ?>
 			</div>

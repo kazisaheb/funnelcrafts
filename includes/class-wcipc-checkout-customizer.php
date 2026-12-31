@@ -226,6 +226,7 @@ class WCIPC_Checkout_Customizer {
 			'hide_additional_info'    => true,
 			'hide_shipping_info'      => true,
 			'simplify_order_review'   => true,
+			'form_columns'            => '1',
 			'billing_fields'          => self::get_default_billing_fields(),
 			'custom_fields'           => array(),
 			'title_billing'           => '',
@@ -260,6 +261,7 @@ class WCIPC_Checkout_Customizer {
 		}
 
 		$merged                   = wp_parse_args( $raw, $defaults );
+		$merged['form_columns']   = ( isset( $merged['form_columns'] ) && '2' === strval( $merged['form_columns'] ) ) ? '2' : '1';
 		$default_billing          = self::get_default_billing_fields();
 		$saved_billing            = isset( $raw['billing_fields'] ) && is_array( $raw['billing_fields'] ) ? $raw['billing_fields'] : array();
 		$merged['billing_fields'] = array();
@@ -429,6 +431,7 @@ class WCIPC_Checkout_Customizer {
 			'hide_additional_info'   => ! empty( $post['wcipc_hide_additional_info'] ),
 			'hide_shipping_info'     => ! empty( $post['wcipc_hide_shipping_info'] ),
 			'simplify_order_review'  => ! empty( $post['wcipc_simplify_order_review'] ),
+			'form_columns'           => ( isset( $post['wcipc_form_columns'] ) && '2' === strval( $post['wcipc_form_columns'] ) ) ? '2' : '1',
 			'billing_fields'         => $clean_billing,
 			'custom_fields'          => $clean_custom,
 			'title_billing'          => isset( $post['wcipc_title_billing'] ) ? sanitize_text_field( $post['wcipc_title_billing'] ) : '',
@@ -702,7 +705,13 @@ class WCIPC_Checkout_Customizer {
 	public static function get_settings() {
 		$offer_id = self::resolve_active_offer_id();
 		$is_sp    = ( 0 === $offer_id && class_exists( 'WCIPC_Single_Product' ) && WCIPC_Single_Product::is_active_context() );
-		$cache_k  = $is_sp ? 'sp' : strval( $offer_id );
+		if ( $is_sp ) {
+			$active_pids = WCIPC_Single_Product::get_active_product_ids();
+			sort( $active_pids, SORT_NUMERIC );
+			$cache_k = 'sp:' . implode( ',', $active_pids );
+		} else {
+			$cache_k = strval( $offer_id );
+		}
 
 		if (
 			null !== self::$active_settings_cache &&
@@ -1574,7 +1583,14 @@ class WCIPC_Checkout_Customizer {
 		$offer_id = self::resolve_active_offer_id();
 		$is_sp    = ( 0 === $offer_id && class_exists( 'WCIPC_Single_Product' ) && WCIPC_Single_Product::is_active_context() );
 		$b_keys   = ( isset( $fields['billing'] ) && is_array( $fields['billing'] ) ) ? implode( ',', array_keys( $fields['billing'] ) ) : '';
-		$cache_k  = ( $is_sp ? 'sp' : strval( $offer_id ) ) . '|' . md5( $b_keys );
+		if ( $is_sp ) {
+			$active_pids = WCIPC_Single_Product::get_active_product_ids();
+			sort( $active_pids, SORT_NUMERIC );
+			$sp_tag = 'sp:' . implode( ',', $active_pids );
+		} else {
+			$sp_tag = strval( $offer_id );
+		}
+		$cache_k = $sp_tag . '|' . md5( $b_keys );
 		if ( isset( $this->checkout_fields_cache[ $cache_k ] ) ) {
 			$cached              = $fields;
 			$cached['billing']   = $this->checkout_fields_cache[ $cache_k ]['billing'];
@@ -2372,6 +2388,7 @@ class WCIPC_Checkout_Customizer {
 			if ( ! empty( $settings['simplify_order_review'] ) ) {
 				$classes[] = 'wcipc-simplified-order';
 			}
+			$classes[] = ( isset( $settings['form_columns'] ) && '2' === strval( $settings['form_columns'] ) ) ? 'wcipc-layout-2col' : 'wcipc-layout-1col';
 		}
 		return $classes;
 	}

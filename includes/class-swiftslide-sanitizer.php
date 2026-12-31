@@ -84,6 +84,7 @@ class SwiftSlide_Sanitizer {
 	public static function get_product_media_slider_defaults( array $overrides = array() ) {
 		$defaults = array(
 			'slide_gallery_images'     => false,
+			'gallery_zoom'             => true,
 			'gallery_slides_to_show'   => 1,
 			'gallery_gap'              => 10,
 			'gallery_aspect_ratio'     => '1:1',
@@ -146,6 +147,7 @@ class SwiftSlide_Sanitizer {
 
 		return array(
 			'slide_gallery_images'     => ! empty( $posted[ $prefix . 'slide_gallery_images' ] ),
+			'gallery_zoom'             => ! empty( $posted[ $prefix . 'gallery_zoom' ] ),
 			'gallery_slides_to_show'   => self::clamp_int( $posted[ $prefix . 'gallery_slides_to_show' ] ?? $defs['gallery_slides_to_show'], 1, 2 ),
 			'gallery_gap'              => self::clamp_int( $posted[ $prefix . 'gallery_gap' ] ?? $defs['gallery_gap'], 0, 32 ),
 			'gallery_aspect_ratio'     => $ratio,
@@ -222,6 +224,7 @@ class SwiftSlide_Sanitizer {
 			'border_radius'            => self::clamp_int( $s['gallery_border_radius'], 0, 48 ),
 			'max_width'                => self::clamp_int( $s['gallery_max_width'], 0, 2400 ),
 			'show_captions'            => false,
+			'zoom_enabled'             => ! empty( $s['gallery_zoom'] ),
 			'accent_color'             => $accent,
 		);
 	}
