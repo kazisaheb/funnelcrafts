@@ -75,6 +75,243 @@ class SwiftSlide_Sanitizer {
 	}
 
 	/**
+	 * Default settings for SwiftSlide-powered Product Media Sliders (Single Product & Catalog).
+	 * Uses SwiftSlide mobile-view layout (1 or 2 slides, aspect ratio, spacing, speeds) + global controls & style.
+	 *
+	 * @param array $overrides Optional key overrides.
+	 * @return array
+	 */
+	public static function get_product_media_slider_defaults( array $overrides = array() ) {
+		$defaults = array(
+			'slide_gallery_images'     => false,
+			'gallery_slides_to_show'   => 1,
+			'gallery_gap'              => 10,
+			'gallery_aspect_ratio'     => '1:1',
+			'gallery_custom_ratio_w'   => 1,
+			'gallery_custom_ratio_h'   => 1,
+			'gallery_speed'            => 3000,
+			'gallery_transition_speed' => 450,
+			'gallery_autoplay'         => true,
+			'gallery_loop'             => true,
+			'gallery_touch_drag'       => true,
+			'gallery_mouse_drag'       => true,
+			'gallery_pause_on_hover'   => false,
+			'gallery_hover_move'       => false,
+			'gallery_arrows_mode'      => 'hover',
+			'gallery_show_dots'        => true,
+			'gallery_keyboard_nav'     => true,
+			'gallery_image_fit'        => 'cover',
+			'gallery_border_radius'    => 12,
+			'gallery_max_width'        => 0,
+			'gallery_accent_color'     => '#ea580c',
+		);
+
+		return wp_parse_args( $overrides, $defaults );
+	}
+
+	/**
+	 * Sanitize Product Media Slider settings from an admin POST payload using a field prefix.
+	 *
+	 * @param array  $posted   Unslashed POST data.
+	 * @param string $prefix   Input name prefix (e.g. 'wcipc_sp_' or 'wcipc_cat_').
+	 * @param array  $defaults Default values to merge against.
+	 * @return array
+	 */
+	public static function sanitize_product_media_slider_settings( array $posted, $prefix, array $defaults = array() ) {
+		$defs           = self::get_product_media_slider_defaults( $defaults );
+		$allowed_ratios = array_keys( self::get_aspect_ratio_presets() );
+		$allowed_arrows = array( 'hover', 'always', 'none' );
+		$allowed_fits   = array( 'cover', 'contain' );
+
+		$ratio_key = $prefix . 'gallery_aspect_ratio';
+		$ratio     = isset( $posted[ $ratio_key ] ) && in_array( $posted[ $ratio_key ], $allowed_ratios, true )
+			? $posted[ $ratio_key ]
+			: $defs['gallery_aspect_ratio'];
+
+		$arrows_key = $prefix . 'gallery_arrows_mode';
+		$arrows     = isset( $posted[ $arrows_key ] ) && in_array( $posted[ $arrows_key ], $allowed_arrows, true )
+			? $posted[ $arrows_key ]
+			: $defs['gallery_arrows_mode'];
+
+		$fit_key = $prefix . 'gallery_image_fit';
+		$fit     = isset( $posted[ $fit_key ] ) && in_array( $posted[ $fit_key ], $allowed_fits, true )
+			? $posted[ $fit_key ]
+			: $defs['gallery_image_fit'];
+
+		$accent_key = $prefix . 'gallery_accent_color';
+		$accent     = isset( $posted[ $accent_key ] ) ? sanitize_hex_color( $posted[ $accent_key ] ) : '';
+		if ( empty( $accent ) ) {
+			$accent = $defs['gallery_accent_color'];
+		}
+
+		return array(
+			'slide_gallery_images'     => ! empty( $posted[ $prefix . 'slide_gallery_images' ] ),
+			'gallery_slides_to_show'   => self::clamp_int( $posted[ $prefix . 'gallery_slides_to_show' ] ?? $defs['gallery_slides_to_show'], 1, 2 ),
+			'gallery_gap'              => self::clamp_int( $posted[ $prefix . 'gallery_gap' ] ?? $defs['gallery_gap'], 0, 32 ),
+			'gallery_aspect_ratio'     => $ratio,
+			'gallery_custom_ratio_w'   => self::clamp_int( $posted[ $prefix . 'gallery_custom_ratio_w' ] ?? $defs['gallery_custom_ratio_w'], 1, 100 ),
+			'gallery_custom_ratio_h'   => self::clamp_int( $posted[ $prefix . 'gallery_custom_ratio_h' ] ?? $defs['gallery_custom_ratio_h'], 1, 100 ),
+			'gallery_speed'            => self::clamp_int( $posted[ $prefix . 'gallery_speed' ] ?? $defs['gallery_speed'], 500, 20000 ),
+			'gallery_transition_speed' => self::clamp_int( $posted[ $prefix . 'gallery_transition_speed' ] ?? $defs['gallery_transition_speed'], 150, 2000 ),
+			'gallery_autoplay'         => ! empty( $posted[ $prefix . 'gallery_autoplay' ] ),
+			'gallery_loop'             => ! empty( $posted[ $prefix . 'gallery_loop' ] ),
+			'gallery_touch_drag'       => ! empty( $posted[ $prefix . 'gallery_touch_drag' ] ),
+			'gallery_mouse_drag'       => ! empty( $posted[ $prefix . 'gallery_mouse_drag' ] ),
+			'gallery_pause_on_hover'   => ! empty( $posted[ $prefix . 'gallery_pause_on_hover' ] ),
+			'gallery_hover_move'       => ! empty( $posted[ $prefix . 'gallery_hover_move' ] ),
+			'gallery_arrows_mode'      => $arrows,
+			'gallery_show_dots'        => ! empty( $posted[ $prefix . 'gallery_show_dots' ] ),
+			'gallery_keyboard_nav'     => ! empty( $posted[ $prefix . 'gallery_keyboard_nav' ] ),
+			'gallery_image_fit'        => $fit,
+			'gallery_border_radius'    => self::clamp_int( $posted[ $prefix . 'gallery_border_radius' ] ?? $defs['gallery_border_radius'], 0, 48 ),
+			'gallery_max_width'        => self::clamp_int( $posted[ $prefix . 'gallery_max_width' ] ?? $defs['gallery_max_width'], 0, 2400 ),
+			'gallery_accent_color'     => $accent,
+		);
+	}
+
+	/**
+	 * Map Product Media Slider options into a full SwiftSlide settings array
+	 * applying SwiftSlide mobile-view functionality uniformly to product media sliders.
+	 *
+	 * @param array $opts Stored module settings containing gallery_* keys.
+	 * @return array
+	 */
+	public static function build_product_media_slider_config( array $opts ) {
+		$s              = wp_parse_args( $opts, self::get_product_media_slider_defaults() );
+		$allowed_ratios = array_keys( self::get_aspect_ratio_presets() );
+		$allowed_arrows = array( 'hover', 'always', 'none' );
+		$allowed_fits   = array( 'cover', 'contain' );
+
+		$slides_to_show = self::clamp_int( $s['gallery_slides_to_show'], 1, 2 );
+		$gap            = self::clamp_int( $s['gallery_gap'], 0, 32 );
+		$ratio          = in_array( $s['gallery_aspect_ratio'], $allowed_ratios, true ) ? $s['gallery_aspect_ratio'] : '1:1';
+		$ratio_w        = self::clamp_int( $s['gallery_custom_ratio_w'], 1, 100 );
+		$ratio_h        = self::clamp_int( $s['gallery_custom_ratio_h'], 1, 100 );
+		$speed          = self::clamp_int( $s['gallery_speed'], 500, 20000 );
+		$trans_speed    = self::clamp_int( $s['gallery_transition_speed'], 150, 2000 );
+		$arrows         = in_array( $s['gallery_arrows_mode'], $allowed_arrows, true ) ? $s['gallery_arrows_mode'] : 'hover';
+		$fit            = in_array( $s['gallery_image_fit'], $allowed_fits, true ) ? $s['gallery_image_fit'] : 'cover';
+		$accent         = sanitize_hex_color( (string) $s['gallery_accent_color'] ) ?: '#ea580c';
+
+		return array(
+			'desktop_slides_to_show'   => $slides_to_show,
+			'desktop_aspect_ratio'     => $ratio,
+			'desktop_custom_ratio_w'   => $ratio_w,
+			'desktop_custom_ratio_h'   => $ratio_h,
+			'desktop_speed'            => $speed,
+			'desktop_transition_speed' => $trans_speed,
+			'desktop_gap'              => $gap,
+			'mobile_slides_to_show'    => $slides_to_show,
+			'mobile_breakpoint'        => 768,
+			'mobile_aspect_ratio'      => $ratio,
+			'mobile_custom_ratio_w'    => $ratio_w,
+			'mobile_custom_ratio_h'    => $ratio_h,
+			'mobile_speed'             => $speed,
+			'mobile_transition_speed'  => $trans_speed,
+			'mobile_gap'               => $gap,
+			'autoplay'                 => ! empty( $s['gallery_autoplay'] ),
+			'loop'                     => ! empty( $s['gallery_loop'] ),
+			'touch_drag'               => ! empty( $s['gallery_touch_drag'] ),
+			'mouse_drag'               => ! empty( $s['gallery_mouse_drag'] ),
+			'pause_on_hover'           => ! empty( $s['gallery_pause_on_hover'] ),
+			'hover_move'               => ! empty( $s['gallery_hover_move'] ),
+			'arrows_mode'              => $arrows,
+			'show_dots'                => ! empty( $s['gallery_show_dots'] ),
+			'keyboard_nav'             => ! empty( $s['gallery_keyboard_nav'] ),
+			'image_fit'                => $fit,
+			'border_radius'            => self::clamp_int( $s['gallery_border_radius'], 0, 48 ),
+			'max_width'                => self::clamp_int( $s['gallery_max_width'], 0, 2400 ),
+			'show_captions'            => false,
+			'accent_color'             => $accent,
+		);
+	}
+
+	/**
+	 * Collect and hydrate all product images (Featured + Gallery) ONLY when the product contains Gallery Images.
+	 *
+	 * @param WC_Product $product WooCommerce product object.
+	 * @param string     $context 'single' (full quality) or 'catalog' (crisp uncropped medium_large/large).
+	 * @param string     $link    Optional slide click URL (used on catalog cards when not wrapped in an outer anchor).
+	 * @return array
+	 */
+	public static function get_product_gallery_slides( WC_Product $product, $context = 'single', $link = '' ) {
+		$raw_gallery_ids = array_values( array_filter( array_map( 'absint', (array) $product->get_gallery_image_ids() ) ) );
+		if ( empty( $raw_gallery_ids ) ) {
+			return array();
+		}
+
+		$image_ids   = array();
+		$featured_id = absint( $product->get_image_id() );
+		if ( $featured_id > 0 ) {
+			$image_ids[] = $featured_id;
+		}
+		foreach ( $raw_gallery_ids as $gid ) {
+			if ( $gid > 0 && ! in_array( $gid, $image_ids, true ) ) {
+				$image_ids[] = $gid;
+			}
+		}
+
+		if ( empty( $image_ids ) ) {
+			return array();
+		}
+
+		$product_name = wp_strip_all_tags( (string) $product->get_name() );
+		$clean_link   = '' !== $link ? esc_url_raw( $link ) : '';
+		$slides       = array();
+
+		foreach ( $image_ids as $att_id ) {
+			$url    = '';
+			$width  = 0;
+			$height = 0;
+
+			if ( 'catalog' === $context ) {
+				$src = wp_get_attachment_image_src( $att_id, 'medium_large' );
+				if ( ! $src ) {
+					$src = wp_get_attachment_image_src( $att_id, 'large' );
+				}
+				if ( is_array( $src ) && ! empty( $src[0] ) ) {
+					$url    = (string) $src[0];
+					$width  = isset( $src[1] ) ? absint( $src[1] ) : 0;
+					$height = isset( $src[2] ) ? absint( $src[2] ) : 0;
+				}
+			}
+
+			if ( '' === $url ) {
+				$url = self::get_full_quality_image_url( $att_id );
+				if ( '' !== $url ) {
+					$meta = wp_get_attachment_metadata( $att_id );
+					if ( is_array( $meta ) ) {
+						$width  = isset( $meta['width'] ) ? absint( $meta['width'] ) : 0;
+						$height = isset( $meta['height'] ) ? absint( $meta['height'] ) : 0;
+					}
+				}
+			}
+
+			if ( '' === $url ) {
+				continue;
+			}
+
+			$alt = trim( (string) get_post_meta( $att_id, '_wp_attachment_image_alt', true ) );
+			if ( '' === $alt ) {
+				$alt = $product_name;
+			}
+
+			$slides[] = array(
+				'id'      => $att_id,
+				'url'     => $url,
+				'width'   => $width,
+				'height'  => $height,
+				'alt'     => sanitize_text_field( $alt ),
+				'caption' => '',
+				'link'    => $clean_link,
+				'target'  => '_self',
+			);
+		}
+
+		return $slides;
+	}
+
+	/**
 	 * Resolve the highest-quality original URL for an attachment (never downscaled).
 	 *
 	 * @param int $attachment_id Attachment post ID.

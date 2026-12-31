@@ -4883,6 +4883,301 @@ jQuery(function ($) {
 		});
 	}
 
+	// 18. SwiftSlide Product Media Slider Settings & Live Preview (Product Direct Checkout & Catalog Customizer)
+	(function initGallerySliderCards() {
+		var $cards = $('[data-gallery-slider-card="1"]');
+		if (!$cards.length) return;
+
+		function buildSampleSlideSvg(bg1, bg2, badgeText, titleText, shapeType) {
+			var shapeSvg = '';
+			if (shapeType === 'bottle') {
+				shapeSvg = '<rect x="165" y="95" width="70" height="28" rx="6" fill="#0f172a" opacity="0.82"/>' +
+					'<rect x="138" y="128" width="124" height="176" rx="22" fill="#ffffff" fill-opacity="0.92" stroke="#cbd5e1" stroke-width="3"/>' +
+					'<rect x="158" y="164" width="84" height="58" rx="10" fill="#ea580c" fill-opacity="0.16"/>' +
+					'<circle cx="200" cy="193" r="14" fill="#ea580c" fill-opacity="0.85"/>';
+			} else if (shapeType === 'angle') {
+				shapeSvg = '<g transform="rotate(-10 200 200)">' +
+					'<rect x="142" y="112" width="116" height="176" rx="20" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="3"/>' +
+					'<line x1="162" y1="158" x2="238" y2="158" stroke="#94a3b8" stroke-width="6" stroke-linecap="round"/>' +
+					'<line x1="162" y1="182" x2="220" y2="182" stroke="#cbd5e1" stroke-width="5" stroke-linecap="round"/>' +
+					'<rect x="162" y="212" width="76" height="44" rx="10" fill="#4f46e5" fill-opacity="0.18"/>' +
+					'</g>';
+			} else if (shapeType === 'detail') {
+				shapeSvg = '<circle cx="200" cy="190" r="88" fill="#ffffff" fill-opacity="0.92" stroke="#cbd5e1" stroke-width="3"/>' +
+					'<circle cx="200" cy="190" r="56" fill="#10b981" fill-opacity="0.16" stroke="#10b981" stroke-width="2.5" stroke-dasharray="6 5"/>' +
+					'<path d="M182 190 L196 204 L222 174" fill="none" stroke="#059669" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>';
+			} else {
+				shapeSvg = '<rect x="120" y="128" width="160" height="132" rx="18" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="3"/>' +
+					'<path d="M120 165 L200 202 L280 165" fill="none" stroke="#94a3b8" stroke-width="3"/>' +
+					'<rect x="176" y="106" width="48" height="22" rx="6" fill="#f59e0b" fill-opacity="0.88"/>';
+			}
+
+			var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">' +
+				'<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
+				'<stop offset="0%" stop-color="' + bg1 + '"/><stop offset="100%" stop-color="' + bg2 + '"/>' +
+				'</linearGradient></defs>' +
+				'<rect width="400" height="400" fill="url(#g)"/>' +
+				shapeSvg +
+				'<rect x="24" y="24" width="118" height="28" rx="14" fill="#0f172a" fill-opacity="0.72"/>' +
+				'<text x="83" y="42" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" font-weight="700" fill="#ffffff">' + badgeText + '</text>' +
+				'<text x="200" y="352" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="15" font-weight="700" fill="#334155">' + titleText + '</text>' +
+				'</svg>';
+			return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
+		}
+
+		var sampleSlides = [
+			{ url: buildSampleSlideSvg('#fff7ed', '#fed7aa', 'MAIN IMAGE', 'Product Front View', 'bottle'), alt: 'Product Front View' },
+			{ url: buildSampleSlideSvg('#eef2ff', '#c7d2fe', 'GALLERY #1', 'Side Angle View', 'angle'), alt: 'Side Angle View' },
+			{ url: buildSampleSlideSvg('#ecfdf5', '#a7f3d0', 'GALLERY #2', 'Close-Up Quality Detail', 'detail'), alt: 'Close-Up Quality Detail' },
+			{ url: buildSampleSlideSvg('#fefce8', '#fde68a', 'GALLERY #3', 'Packaging & Box View', 'box'), alt: 'Packaging View' }
+		];
+
+		function resolveRatioCss(preset, cw, ch) {
+			if (preset === 'custom') {
+				var w = Math.max(1, Math.min(100, parseInt(cw, 10) || 1));
+				var h = Math.max(1, Math.min(100, parseInt(ch, 10) || 1));
+				return w + ' / ' + h;
+			}
+			var parts = String(preset || '1:1').split(':');
+			if (parts.length === 2) {
+				return (parseInt(parts[0], 10) || 1) + ' / ' + (parseInt(parts[1], 10) || 1);
+			}
+			return '1 / 1';
+		}
+
+		function resolveRatioLabel(preset, cw, ch) {
+			if (preset === 'custom') {
+				return (parseInt(cw, 10) || 1) + ':' + (parseInt(ch, 10) || 1);
+			}
+			return String(preset || '1:1');
+		}
+
+		function readCardState($card) {
+			var getVal = function (key, fallback) {
+				var $checked = $card.find('[data-gs-setting="' + key + '"][type="radio"]:checked');
+				if ($checked.length) return $checked.val();
+				var $el = $card.find('[data-gs-setting="' + key + '"]');
+				if (!$el.length) return fallback;
+				if ($el.attr('type') === 'checkbox') return $el.is(':checked');
+				return $el.val();
+			};
+
+			var slidesToShow = Math.max(1, Math.min(2, parseInt(getVal('slides_to_show', 1), 10) || 1));
+			var gapVal = parseInt(getVal('gap', 10), 10);
+			if (isNaN(gapVal)) gapVal = 10;
+			var ratio = String(getVal('aspect_ratio', '1:1') || '1:1');
+			var cw = Math.max(1, Math.min(100, parseInt(getVal('custom_ratio_w', 1), 10) || 1));
+			var ch = Math.max(1, Math.min(100, parseInt(getVal('custom_ratio_h', 1), 10) || 1));
+			var speed = Math.max(500, Math.min(20000, parseInt(getVal('speed', 3000), 10) || 3000));
+			var tSpeed = Math.max(150, Math.min(2000, parseInt(getVal('transition_speed', 450), 10) || 450));
+			var radius = parseInt(getVal('border_radius', 12), 10);
+			if (isNaN(radius)) radius = 12;
+			var maxW = parseInt(getVal('max_width', 0), 10);
+			if (isNaN(maxW)) maxW = 0;
+
+			return {
+				enabled: $card.find('.wcipc-gs-master-toggle').is(':checked'),
+				slidesToShow: slidesToShow,
+				gap: Math.max(0, Math.min(32, gapVal)),
+				ratio: ratio,
+				cw: cw,
+				ch: ch,
+				ratioCss: resolveRatioCss(ratio, cw, ch),
+				ratioLabel: resolveRatioLabel(ratio, cw, ch),
+				speed: speed,
+				transitionSpeed: tSpeed,
+				autoplay: Boolean(getVal('autoplay', true)),
+				loop: Boolean(getVal('loop', true)),
+				touchDrag: Boolean(getVal('touch_drag', true)),
+				mouseDrag: Boolean(getVal('mouse_drag', true)),
+				pauseOnHover: Boolean(getVal('pause_on_hover', false)),
+				hoverMove: Boolean(getVal('hover_move', false)),
+				showDots: Boolean(getVal('show_dots', true)),
+				keyboardNav: Boolean(getVal('keyboard_nav', true)),
+				arrowsMode: String(getVal('arrows_mode', 'hover') || 'hover'),
+				imageFit: String(getVal('image_fit', 'cover') || 'cover') === 'contain' ? 'contain' : 'cover',
+				borderRadius: Math.max(0, Math.min(48, radius)),
+				maxWidth: Math.max(0, Math.min(2400, maxW)),
+				accentColor: String(getVal('accent_color', '#ea580c') || '#ea580c')
+			};
+		}
+
+		function rebuildCardPreview($card) {
+			var prevInst = $card.data('ssPreviewInst');
+			if (prevInst && typeof prevInst.destroy === 'function') {
+				prevInst.destroy();
+				$card.data('ssPreviewInst', null);
+			}
+
+			var st = readCardState($card);
+			var ctx = String($card.attr('data-gs-context') || 'product');
+
+			$card.find('[data-gs-display="slides_to_show"]').text(st.slidesToShow);
+			$card.find('[data-gs-display="gap"]').text(st.gap);
+			$card.find('[data-gs-display="speed"]').text(st.speed);
+			$card.find('[data-gs-display="transition_speed"]').text(st.transitionSpeed);
+			$card.find('[data-gs-display="border_radius"]').text(st.borderRadius);
+			$card.find('[data-gs-display="max_width"]').text(st.maxWidth);
+			$card.find('.wcipc-gs-gap-field').toggle(st.slidesToShow === 2);
+			$card.find('.wcipc-gs-custom-ratio-row').toggle(st.ratio === 'custom');
+
+			$card.find('.wcipc-gs-meta-pill').text(
+				st.slidesToShow + (st.slidesToShow === 1 ? ' slide' : ' slides') + ' · ' + st.ratioLabel + ' · ' + st.speed + 'ms'
+			);
+
+			if (!st.enabled) {
+				$card.find('.wcipc-gs-preview-mount').empty();
+				return;
+			}
+
+			var $mount = $card.find('.wcipc-gs-preview-mount');
+			if (!$mount.length) return;
+
+			var jsConfig = {
+				desktopSlidesToShow: st.slidesToShow,
+				mobileSlidesToShow: st.slidesToShow,
+				mobileBreakpoint: 768,
+				desktopSpeed: st.speed,
+				mobileSpeed: st.speed,
+				desktopTransitionSpeed: st.transitionSpeed,
+				mobileTransitionSpeed: st.transitionSpeed,
+				desktopGap: st.gap,
+				mobileGap: st.gap,
+				desktopRatio: st.ratioCss,
+				mobileRatio: st.ratioCss,
+				autoplay: st.autoplay,
+				loop: st.loop,
+				touchDrag: st.touchDrag,
+				mouseDrag: st.mouseDrag,
+				pauseOnHover: st.pauseOnHover,
+				hoverMove: st.hoverMove,
+				arrowsMode: st.arrowsMode,
+				showDots: st.showDots,
+				keyboardNav: st.keyboardNav
+			};
+
+			var maxWStyle = (ctx === 'product' && st.maxWidth > 0) ? Math.min(st.maxWidth, 340) + 'px' : '100%';
+			var inlineStyle = [
+				'--ss-desktop-cols:' + st.slidesToShow,
+				'--ss-mobile-cols:' + st.slidesToShow,
+				'--ss-desktop-ratio:' + st.ratioCss,
+				'--ss-mobile-ratio:' + st.ratioCss,
+				'--ss-desktop-gap:' + (st.slidesToShow === 1 ? 0 : st.gap) + 'px',
+				'--ss-mobile-gap:' + (st.slidesToShow === 1 ? 0 : st.gap) + 'px',
+				'--ss-radius:' + st.borderRadius + 'px',
+				'--ss-fit:' + st.imageFit,
+				'--ss-accent:' + st.accentColor,
+				'--ss-max-width:' + maxWStyle
+			].join(';');
+
+			var slidesHtml = sampleSlides.map(function (sl, idx) {
+				return '<div class="swiftslide-slide" data-slide-index="' + idx + '">' +
+					'<div class="swiftslide-media">' +
+						'<img class="swiftslide-img" src="' + sl.url + '" alt="' + escapeHtml(sl.alt) + '" draggable="false" />' +
+					'</div>' +
+				'</div>';
+			}).join('');
+
+			var arrowsHtml = st.arrowsMode !== 'none'
+				? '<button type="button" class="swiftslide-arrow swiftslide-prev" aria-label="Previous slide">' +
+					'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>' +
+				  '</button>' +
+				  '<button type="button" class="swiftslide-arrow swiftslide-next" aria-label="Next slide">' +
+					'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>' +
+				  '</button>'
+				: '';
+
+			var dotsHtml = st.showDots ? '<div class="swiftslide-dots" role="tablist"></div>' : '';
+			var roleCls = ctx === 'catalog' ? 'swiftslide-product-media swiftslide-product-card' : 'swiftslide-product-media swiftslide-product-gallery';
+
+			$mount.html(
+				'<div class="swiftslide-root ss-arrows-' + escapeHtml(st.arrowsMode) + ' ' + roleCls + '" ' +
+					'style="' + escapeHtml(inlineStyle) + '" ' +
+					'data-manual-init="true" tabindex="0">' +
+					'<div class="swiftslide-stage">' +
+						'<div class="swiftslide-viewport"><div class="swiftslide-track">' + slidesHtml + '</div></div>' +
+						arrowsHtml +
+					'</div>' +
+					dotsHtml +
+				'</div>'
+			);
+
+			var rootEl = $mount.find('.swiftslide-root')[0];
+			if (rootEl && typeof window.SwiftSlide === 'function') {
+				$card.data('ssPreviewInst', new window.SwiftSlide(rootEl, jsConfig));
+			}
+		}
+
+		function scheduleCardPreview($card) {
+			var t = $card.data('ssPreviewTimer');
+			if (t) clearTimeout(t);
+			$card.data('ssPreviewTimer', setTimeout(function () {
+				rebuildCardPreview($card);
+			}, 55));
+		}
+
+		$cards.each(function () {
+			var $card = $(this);
+			var $colorInput = $card.find('.wcipc-gs-color-field');
+			if ($.fn.wpColorPicker && $colorInput.length) {
+				$colorInput.wpColorPicker({
+					change: function () {
+						markDirty($card.closest('form')[0]);
+						setTimeout(function () { scheduleCardPreview($card); }, 40);
+					},
+					clear: function () {
+						markDirty($card.closest('form')[0]);
+						setTimeout(function () { scheduleCardPreview($card); }, 40);
+					}
+				});
+			}
+			rebuildCardPreview($card);
+		});
+
+		$(document).on('change', '.wcipc-gs-master-toggle', function () {
+			var $card = $(this).closest('[data-gallery-slider-card="1"]');
+			var $body = $card.find('.wcipc-gs-body');
+			if ($(this).is(':checked')) {
+				$body.slideDown(180, function () {
+					rebuildCardPreview($card);
+				});
+			} else {
+				$body.slideUp(160, function () {
+					rebuildCardPreview($card);
+				});
+			}
+		});
+
+		$(document).on('input change', '[data-gallery-slider-card="1"] [data-gs-setting]', function () {
+			var $el = $(this);
+			var $card = $el.closest('[data-gallery-slider-card="1"]');
+			if ($el.attr('type') === 'radio' && $el.is(':checked')) {
+				$el.closest('.wcipc-gs-count-selector, .wcipc-gs-ratio-grid').find('label').removeClass('is-selected');
+				$el.closest('label').addClass('is-selected');
+			}
+			scheduleCardPreview($card);
+		});
+
+		$(document).on('click', '.wcipc-gs-swatch', function () {
+			var color = $(this).attr('data-gs-swatch');
+			var $card = $(this).closest('[data-gallery-slider-card="1"]');
+			var $input = $card.find('.wcipc-gs-color-field');
+			if (!color || !$input.length) return;
+			if ($input.hasClass('wp-color-picker')) {
+				$input.wpColorPicker('color', color);
+			} else {
+				$input.val(color).trigger('change');
+			}
+			markDirty($card.closest('form')[0]);
+		});
+
+		$(document).on('click', '.wcipc-gs-restart-btn', function () {
+			var $card = $(this).closest('[data-gallery-slider-card="1"]');
+			rebuildCardPreview($card);
+			showToast('Slider preview restarted.');
+		});
+	})();
+
 	initSortableTables();
 	syncDefaultRadios();
 	updateButtonPreview();

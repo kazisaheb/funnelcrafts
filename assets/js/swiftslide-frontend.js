@@ -535,7 +535,9 @@
 				btn.className = 'swiftslide-dot';
 				btn.setAttribute('role', 'tab');
 				btn.setAttribute('aria-label', 'Go to slide ' + (idx + 1));
-				btn.addEventListener('click', function () {
+				btn.addEventListener('click', function (e) {
+					e.preventDefault();
+					e.stopPropagation();
 					self.goToReal(idx);
 					self.restartAutoplay();
 				});
@@ -718,6 +720,9 @@
 			if (originalEvent && originalEvent.cancelable) {
 				originalEvent.preventDefault();
 			}
+			if (Math.abs(dx) > 6) {
+				this.suppressClick = true;
+			}
 		} else {
 			if (Math.abs(dx) > 6) {
 				this.suppressClick = true;
@@ -760,6 +765,12 @@
 		}
 
 		this.dragDeltaX = 0;
+		if (this.suppressClick) {
+			var selfRef = this;
+			setTimeout(function () {
+				selfRef.suppressClick = false;
+			}, 80);
+		}
 		this.startAutoplay();
 	};
 
@@ -780,11 +791,19 @@
 		var self = this;
 
 		// Arrow buttons
-		this.bound.onPrev = function () {
+		this.bound.onPrev = function (e) {
+			if (e) {
+				e.preventDefault();
+				e.stopPropagation();
+			}
 			self.prev(false);
 			self.restartAutoplay();
 		};
-		this.bound.onNext = function () {
+		this.bound.onNext = function (e) {
+			if (e) {
+				e.preventDefault();
+				e.stopPropagation();
+			}
 			self.next(false, false);
 			self.restartAutoplay();
 		};
@@ -821,7 +840,7 @@
 				if (e.button !== 0) {
 					return;
 				}
-				if (e.target.closest('.swiftslide-arrow')) {
+				if (e.target.closest('.swiftslide-arrow, .swiftslide-dots')) {
 					return;
 				}
 				e.preventDefault();
@@ -1028,5 +1047,57 @@
 				});
 			}
 		});
+		window.jQuery(document.body).on('updated_wc_div wc_fragments_refreshed post-load yith-infs-added-elem jet-filter-content-rendered', function () {
+			SwiftSlide.initAll();
+		});
+
+		// Sync WooCommerce variable product variation image changes with SwiftSlide Product Gallery Sliders
+		var $spGalleryForm = window.jQuery('form.variations_form');
+		if ($spGalleryForm.length) {
+			$spGalleryForm.on('found_variation', function (event, variation) {
+				if (!variation) {
+					return;
+				}
+				var $root = window.jQuery('.wcipc-swiftslide-product-gallery .swiftslide-root').first();
+				if (!$root.length || !$root[0]._swiftslideInstance) {
+					return;
+				}
+				var inst = $root[0]._swiftslideInstance;
+				var attId = variation.image_id ? String(variation.image_id) : '';
+				if (attId) {
+					var $matched = $root.find('.swiftslide-slide:not(.is-clone)[data-attachment-id="' + attId + '"]').first();
+					if ($matched.length) {
+						var idx = parseInt($matched.attr('data-slide-index'), 10);
+						if (!isNaN(idx)) {
+							inst.goToReal(idx);
+							return;
+						}
+					}
+				}
+				var varImg = (variation.image && (variation.image.full_src || variation.image.src)) ? (variation.image.full_src || variation.image.src) : '';
+				if (varImg) {
+					$root.find('.swiftslide-slide[data-slide-index="0"] img.swiftslide-img').each(function () {
+						if (!this.getAttribute('data-orig-src')) {
+							this.setAttribute('data-orig-src', this.getAttribute('src') || '');
+						}
+						this.setAttribute('src', varImg);
+					});
+					inst.goToReal(0);
+				}
+			});
+
+			$spGalleryForm.on('reset_data', function () {
+				var $root = window.jQuery('.wcipc-swiftslide-product-gallery .swiftslide-root').first();
+				if (!$root.length) {
+					return;
+				}
+				$root.find('.swiftslide-slide[data-slide-index="0"] img.swiftslide-img[data-orig-src]').each(function () {
+					this.setAttribute('src', this.getAttribute('data-orig-src'));
+				});
+				if ($root[0]._swiftslideInstance) {
+					$root[0]._swiftslideInstance.goToReal(0);
+				}
+			});
+		}
 	}
 })(window, document);

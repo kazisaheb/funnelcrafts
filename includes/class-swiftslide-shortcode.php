@@ -69,24 +69,35 @@ class SwiftSlide_Shortcode {
 	}
 
 	/**
+	 * Register frontend assets if not registered yet (safe before or during wp_enqueue_scripts / Blank Canvas).
+	 */
+	public static function ensure_assets_registered() {
+		if ( ! wp_style_is( 'swiftslide-frontend', 'registered' ) ) {
+			wp_register_style(
+				'swiftslide-frontend',
+				SWIFTSLIDE_PLUGIN_URL . 'assets/css/swiftslide-frontend.css',
+				array(),
+				SWIFTSLIDE_VERSION
+			);
+		}
+
+		if ( ! wp_script_is( 'swiftslide-frontend', 'registered' ) ) {
+			wp_register_script(
+				'swiftslide-frontend',
+				SWIFTSLIDE_PLUGIN_URL . 'assets/js/swiftslide-frontend.js',
+				array(),
+				SWIFTSLIDE_VERSION,
+				true
+			);
+		}
+	}
+
+	/**
 	 * Register frontend assets and enqueue scoped stylesheet in <head> to prevent
 	 * footer-load FOUC or theme/Elementor layout shifts before initialization.
 	 */
 	public static function register_assets() {
-		wp_register_style(
-			'swiftslide-frontend',
-			SWIFTSLIDE_PLUGIN_URL . 'assets/css/swiftslide-frontend.css',
-			array(),
-			SWIFTSLIDE_VERSION
-		);
-
-		wp_register_script(
-			'swiftslide-frontend',
-			SWIFTSLIDE_PLUGIN_URL . 'assets/js/swiftslide-frontend.js',
-			array(),
-			SWIFTSLIDE_VERSION,
-			true
-		);
+		self::ensure_assets_registered();
 
 		// Enqueue lightweight scoped CSS in <head> so Elementor, popups, and cached pages render smoothly immediately.
 		wp_enqueue_style( 'swiftslide-frontend' );
@@ -145,13 +156,84 @@ class SwiftSlide_Shortcode {
 			);
 		}
 
-		$settings = SwiftSlide_Sanitizer::get_slider_settings( $slider_id );
+		$settings    = SwiftSlide_Sanitizer::get_slider_settings( $slider_id );
+		$slider_name = get_the_title( $slider_id );
 
+		self::$instance_counter++;
+		return self::render_slides_markup(
+			$slides,
+			$settings,
+			array(
+				'dom_id'     => 'swiftslide-' . $slider_id . '-' . self::$instance_counter,
+				'extra_class' => (string) $atts['class'],
+				'aria_label' => $slider_name ? $slider_name : __( 'Image Slider', 'funnelcrafts' ),
+			)
+		);
+	}
+
+	/**
+	 * Render a SwiftSlide product media slider for a WooCommerce product containing Gallery Images.
+	 *
+	 * @param WC_Product $product     Product object.
+	 * @param array      $slider_opts Module settings containing gallery_* keys.
+	 * @param array      $args        Optional rendering overrides ('context', 'extra_class', 'link', 'include_attachment_id').
+	 * @return string Empty string if unauthorized or product has no gallery images.
+	 */
+	public static function render_product_media_slider( WC_Product $product, array $slider_opts, array $args = array() ) {
+		if ( ! self::is_authorized() ) {
+			return '';
+		}
+
+		$context = ( isset( $args['context'] ) && 'catalog' === $args['context'] ) ? 'catalog' : 'single';
+		$link    = isset( $args['link'] ) ? (string) $args['link'] : '';
+		$slides  = SwiftSlide_Sanitizer::get_product_gallery_slides( $product, $context, $link );
+		if ( empty( $slides ) ) {
+			return '';
+		}
+
+		$settings = SwiftSlide_Sanitizer::build_product_media_slider_config( $slider_opts );
+
+		self::$instance_counter++;
+		$default_cls = ( 'catalog' === $context )
+			? 'swiftslide-product-media swiftslide-product-card'
+			: 'swiftslide-product-media swiftslide-product-gallery';
+		$extra_cls   = ! empty( $args['extra_class'] ) ? ( $default_cls . ' ' . (string) $args['extra_class'] ) : $default_cls;
+
+		return self::render_slides_markup(
+			$slides,
+			$settings,
+			array(
+				'dom_id'                => 'swiftslide-product-' . absint( $product->get_id() ) . '-' . self::$instance_counter,
+				'extra_class'           => $extra_cls,
+				'aria_label'            => wp_strip_all_tags( (string) $product->get_name() ),
+				'include_attachment_id' => ! empty( $args['include_attachment_id'] ),
+			)
+		);
+	}
+
+	/**
+	 * Shared SwiftSlide HTML, CSS custom properties, and JS config renderer.
+	 *
+	 * @param array $slides   Hydrated slide arrays.
+	 * @param array $settings Sanitized SwiftSlide settings.
+	 * @param array $args     Optional DOM ID, extra CSS classes, ARIA label, and slide attributes.
+	 * @return string
+	 */
+	public static function render_slides_markup( array $slides, array $settings, array $args = array() ) {
+		if ( empty( $slides ) || ! self::is_authorized() ) {
+			return '';
+		}
+
+		self::ensure_assets_registered();
 		wp_enqueue_style( 'swiftslide-frontend' );
 		wp_enqueue_script( 'swiftslide-frontend' );
 
-		self::$instance_counter++;
-		$dom_id = 'swiftslide-' . $slider_id . '-' . self::$instance_counter;
+		if ( ! empty( $args['dom_id'] ) ) {
+			$dom_id = sanitize_html_class( (string) $args['dom_id'] );
+		} else {
+			self::$instance_counter++;
+			$dom_id = 'swiftslide-inst-' . self::$instance_counter;
+		}
 
 		$desktop_ratio_css = SwiftSlide_Sanitizer::resolve_aspect_ratio_css(
 			$settings['desktop_aspect_ratio'],
@@ -165,18 +247,20 @@ class SwiftSlide_Shortcode {
 			$settings['mobile_custom_ratio_h']
 		);
 
-		$mobile_cols = max( 1, min( 2, (int) ( $settings['mobile_slides_to_show'] ?? 1 ) ) );
-		$mobile_gap  = isset( $settings['mobile_gap'] ) ? (int) $settings['mobile_gap'] : 10;
+		$desktop_cols = max( 1, min( 6, (int) ( $settings['desktop_slides_to_show'] ?? 3 ) ) );
+		$mobile_cols  = max( 1, min( 2, (int) ( $settings['mobile_slides_to_show'] ?? 1 ) ) );
+		$desktop_gap  = isset( $settings['desktop_gap'] ) ? (int) $settings['desktop_gap'] : 16;
+		$mobile_gap   = isset( $settings['mobile_gap'] ) ? (int) $settings['mobile_gap'] : 10;
 
 		$js_config = array(
-			'desktopSlidesToShow'    => (int) $settings['desktop_slides_to_show'],
+			'desktopSlidesToShow'    => $desktop_cols,
 			'mobileSlidesToShow'     => $mobile_cols,
 			'mobileBreakpoint'       => (int) $settings['mobile_breakpoint'],
 			'desktopSpeed'           => (int) $settings['desktop_speed'],
 			'mobileSpeed'            => (int) $settings['mobile_speed'],
 			'desktopTransitionSpeed' => (int) $settings['desktop_transition_speed'],
 			'mobileTransitionSpeed'  => (int) $settings['mobile_transition_speed'],
-			'desktopGap'             => (int) $settings['desktop_gap'],
+			'desktopGap'             => $desktop_gap,
 			'mobileGap'              => $mobile_gap,
 			'desktopRatio'           => $desktop_ratio_css,
 			'mobileRatio'            => $mobile_ratio_css,
@@ -193,11 +277,11 @@ class SwiftSlide_Shortcode {
 
 		$inline_vars = sprintf(
 			'--ss-desktop-cols:%d;--ss-mobile-cols:%d;--ss-desktop-ratio:%s;--ss-mobile-ratio:%s;--ss-desktop-gap:%dpx;--ss-mobile-gap:%dpx;--ss-radius:%dpx;--ss-fit:%s;--ss-accent:%s;%s',
-			(int) $settings['desktop_slides_to_show'],
+			$desktop_cols,
 			$mobile_cols,
 			esc_attr( $desktop_ratio_css ),
 			esc_attr( $mobile_ratio_css ),
-			(int) $settings['desktop_gap'],
+			( 1 === $desktop_cols ) ? 0 : $desktop_gap,
 			( 1 === $mobile_cols ) ? 0 : $mobile_gap,
 			(int) $settings['border_radius'],
 			esc_attr( $settings['image_fit'] ),
@@ -205,9 +289,15 @@ class SwiftSlide_Shortcode {
 			( (int) $settings['max_width'] > 0 ) ? '--ss-max-width:' . (int) $settings['max_width'] . 'px;' : '--ss-max-width:100%;'
 		);
 
-		$extra_class = ! empty( $atts['class'] ) ? ' ' . sanitize_html_class( $atts['class'] ) : '';
-		$arrows_cls  = 'ss-arrows-' . sanitize_html_class( $settings['arrows_mode'] );
-		$slider_name = get_the_title( $slider_id );
+		$extra_class = '';
+		if ( ! empty( $args['extra_class'] ) ) {
+			$tokens      = array_filter( array_map( 'sanitize_html_class', preg_split( '/\s+/', trim( (string) $args['extra_class'] ) ) ) );
+			$extra_class = ! empty( $tokens ) ? ' ' . implode( ' ', $tokens ) : '';
+		}
+		$arrows_cls       = 'ss-arrows-' . sanitize_html_class( $settings['arrows_mode'] );
+		$aria_label       = ! empty( $args['aria_label'] ) ? (string) $args['aria_label'] : __( 'Image Slider', 'funnelcrafts' );
+		$include_att_id   = ! empty( $args['include_attachment_id'] );
+		$slide_count      = count( $slides );
 
 		ob_start();
 		?>
@@ -218,14 +308,23 @@ class SwiftSlide_Shortcode {
 			data-swiftslide-config="<?php echo esc_attr( wp_json_encode( $js_config ) ); ?>"
 			role="region"
 			aria-roledescription="carousel"
-			aria-label="<?php echo esc_attr( $slider_name ? $slider_name : __( 'Image Slider', 'funnelcrafts' ) ); ?>"
+			aria-label="<?php echo esc_attr( $aria_label ); ?>"
 			tabindex="0"
 		>
 			<div class="swiftslide-stage">
 				<div class="swiftslide-viewport">
 					<div class="swiftslide-track">
 						<?php foreach ( $slides as $index => $slide ) : ?>
-							<div class="swiftslide-slide" data-slide-index="<?php echo esc_attr( $index ); ?>" role="group" aria-roledescription="slide" aria-label="<?php echo esc_attr( sprintf( '%d / %d', $index + 1, count( $slides ) ) ); ?>">
+							<div
+								class="swiftslide-slide"
+								data-slide-index="<?php echo esc_attr( $index ); ?>"
+								<?php if ( $include_att_id && ! empty( $slide['id'] ) ) : ?>
+									data-attachment-id="<?php echo esc_attr( (int) $slide['id'] ); ?>"
+								<?php endif; ?>
+								role="group"
+								aria-roledescription="slide"
+								aria-label="<?php echo esc_attr( sprintf( '%d / %d', $index + 1, $slide_count ) ); ?>"
+							>
 								<div class="swiftslide-media">
 									<?php if ( ! empty( $slide['link'] ) ) : ?>
 										<a class="swiftslide-link" href="<?php echo esc_url( $slide['link'] ); ?>" target="<?php echo esc_attr( $slide['target'] ); ?>"<?php echo '_blank' === $slide['target'] ? ' rel="noopener noreferrer"' : ''; ?> draggable="false">
@@ -241,7 +340,7 @@ class SwiftSlide_Shortcode {
 										alt="<?php echo esc_attr( $slide['alt'] ); ?>"
 										loading="eager"
 										decoding="async"
-										fetchpriority="<?php echo $index < (int) $settings['desktop_slides_to_show'] ? 'high' : 'auto'; ?>"
+										fetchpriority="<?php echo $index < $desktop_cols ? 'high' : 'auto'; ?>"
 										data-no-lazy="1"
 										draggable="false"
 									/>

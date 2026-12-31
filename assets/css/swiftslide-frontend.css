@@ -132,12 +132,16 @@
 }
 
 .swiftslide-root .swiftslide-link {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	width: 100%;
-	height: 100%;
-	text-decoration: none;
+	display: flex !important;
+	align-items: center !important;
+	justify-content: center !important;
+	width: 100% !important;
+	height: 100% !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	border: 0 !important;
+	background: transparent !important;
+	text-decoration: none !important;
 	color: inherit;
 	-webkit-user-drag: none;
 }
@@ -183,25 +187,28 @@
 
 /* Navigation Arrows */
 .swiftslide-root .swiftslide-arrow {
-	position: absolute;
-	top: 50%;
+	position: absolute !important;
+	top: 50% !important;
 	transform: translateY(-50%);
 	z-index: 5;
-	width: 42px;
-	height: 42px;
-	border-radius: 999px;
-	border: 1px solid rgba(255, 255, 255, 0.25);
-	background: rgba(15, 23, 42, 0.62);
+	width: 42px !important;
+	min-width: 0 !important;
+	height: 42px !important;
+	min-height: 0 !important;
+	border-radius: 999px !important;
+	border: 1px solid rgba(255, 255, 255, 0.25) !important;
+	background: rgba(15, 23, 42, 0.62) !important;
 	backdrop-filter: blur(8px);
 	-webkit-backdrop-filter: blur(8px);
-	color: #ffffff;
-	display: flex;
-	align-items: center;
-	justify-content: center;
+	color: #ffffff !important;
+	display: flex !important;
+	align-items: center !important;
+	justify-content: center !important;
 	cursor: pointer;
-	padding: 0;
-	margin: 0;
-	box-shadow: 0 6px 18px rgba(15, 23, 42, 0.22);
+	padding: 0 !important;
+	margin: 0 !important;
+	line-height: 1 !important;
+	box-shadow: 0 6px 18px rgba(15, 23, 42, 0.22) !important;
 	transition: opacity 0.22s ease, transform 0.22s ease, background-color 0.2s ease, border-color 0.2s ease;
 }
 
@@ -222,8 +229,8 @@
 .swiftslide-root .swiftslide-arrow:hover,
 .swiftslide-root.is-hover-left .swiftslide-prev,
 .swiftslide-root.is-hover-right .swiftslide-next {
-	background-color: var(--ss-accent);
-	border-color: transparent;
+	background-color: var(--ss-accent) !important;
+	border-color: transparent !important;
 	transform: translateY(-50%) scale(1.06);
 }
 
@@ -270,23 +277,27 @@
 }
 
 .swiftslide-root .swiftslide-dot {
-	width: 9px;
-	height: 9px;
-	padding: 0;
-	border: 0;
-	border-radius: 999px;
-	background: #cbd5e1;
+	width: 9px !important;
+	min-width: 0 !important;
+	height: 9px !important;
+	min-height: 0 !important;
+	padding: 0 !important;
+	margin: 0 !important;
+	border: 0 !important;
+	border-radius: 999px !important;
+	background: #cbd5e1 !important;
+	box-shadow: none !important;
 	cursor: pointer;
 	transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease, opacity 0.2s ease;
 }
 
 .swiftslide-root .swiftslide-dot:hover {
-	background: #94a3b8;
+	background: #94a3b8 !important;
 }
 
 .swiftslide-root .swiftslide-dot.is-active {
-	width: 24px;
-	background: var(--ss-accent);
+	width: 24px !important;
+	background: var(--ss-accent) !important;
 }
 
 /* Mobile Class & SSR Fallback (Single Centered Image) */
@@ -324,5 +335,74 @@
 	.swiftslide-root:not(.is-initialized):not(.is-desktop) .swiftslide-slide {
 		flex: 0 0 calc((100% - (var(--ss-mobile-gap, 0px) * (var(--ss-mobile-cols, 1) - 1))) / var(--ss-mobile-cols, 1));
 		width: calc((100% - (var(--ss-mobile-gap, 0px) * (var(--ss-mobile-cols, 1) - 1))) / var(--ss-mobile-cols, 1));
+	}
+}
+
+/* ==========================================================================
+   WooCommerce Product Media Sliders (Single Product & Catalog Cards)
+   ========================================================================== */
+.wcipc-swiftslide-product-gallery {
+	position: relative;
+	opacity: 1 !important;
+	visibility: visible !important;
+}
+
+.wcipc-cat-gallery-slider-wrap {
+	position: relative;
+	width: 100%;
+	margin-bottom: 10px;
+	z-index: 1;
+}
+
+.wcipc-cat-gallery-slider-wrap--inline {
+	margin-bottom: 0;
+}
+
+ul.products li.product span.onsale,
+.wc-block-grid__product-onsale,
+.wc-block-components-product-sale-badge {
+	z-index: 6 !important;
+}
+
+.swiftslide-root.swiftslide-product-card .swiftslide-arrow {
+	width: 30px !important;
+	height: 30px !important;
+}
+
+.swiftslide-root.swiftslide-product-card .swiftslide-arrow svg {
+	width: 15px;
+	height: 15px;
+}
+
+.swiftslide-root.swiftslide-product-card .swiftslide-prev {
+	left: 6px;
+}
+
+.swiftslide-root.swiftslide-product-card .swiftslide-next {
+	right: 6px;
+}
+
+.swiftslide-root.swiftslide-product-card .swiftslide-dots {
+	margin-top: 8px;
+	gap: 5px;
+}
+
+.swiftslide-root.swiftslide-product-card .swiftslide-dot {
+	width: 7px !important;
+	height: 7px !important;
+}
+
+.swiftslide-root.swiftslide-product-card .swiftslide-dot.is-active {
+	width: 18px !important;
+}
+
+@media (max-width: 640px) {
+	.swiftslide-root.swiftslide-product-card .swiftslide-arrow {
+		width: 26px !important;
+		height: 26px !important;
+	}
+	.swiftslide-root.swiftslide-product-card .swiftslide-arrow svg {
+		width: 13px;
+		height: 13px;
 	}
 }

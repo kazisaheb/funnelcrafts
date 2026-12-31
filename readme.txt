@@ -6,7 +6,7 @@ Tested up to: 6.7
 Requires PHP: 7.4
 WC requires at least: 7.0
 WC tested up to: 9.6
-Stable tag: 1.3.2
+Stable tag: 1.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -46,6 +46,11 @@ All-in-one WooCommerce conversion funnel & visual slider studio: one-page instan
 3. Activate **FunnelCrafts** and open **FunnelCrafts** from the WordPress admin sidebar.
 
 == Changelog ==
+
+= 1.4.0 =
+* Added Slide Product Gallery Images (SwiftSlide Mobile View) in Product Page Direct Checkout: slides all product gallery images when enabled and the product contains gallery images, with global product media slider settings (1-2 images, gap, aspect ratio, speeds, controls, appearance, live preview, and variable product variation image sync).
+* Added Slide Product Gallery Images (SwiftSlide Mobile View) in Catalog & Category Page Customizer: slides product gallery images across Shop, Category, Block, and classic WooCommerce product grids with full global media slider controls and live preview.
+* Hardened SwiftSlide frontend arrow/dot click isolation, touch swipe click suppression, AJAX grid re-initialization, and theme CSS compatibility for WooCommerce product cards and single product galleries.
 
 = 1.3.2 =
 * Fixed PHP Warning on Frontend: Moved wc_ajax_act and is_wc_ajax initialization before the navigation exclusion check in funnelcrafts.php so undefined variable warnings never occur.

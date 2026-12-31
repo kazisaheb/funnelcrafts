@@ -59,6 +59,11 @@ class WCIPC_Single_Product {
 		add_filter( 'body_class', array( $this, 'add_body_classes' ), 20 );
 		add_action( 'wp_head', array( $this, 'print_hide_add_to_cart_css' ), 999 );
 		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_assets' ), 35 );
+
+		// SwiftSlide Product Gallery Media Slider (when Slide Product Gallery Images is ON & product has Gallery Images).
+		add_filter( 'wc_get_template', array( $this, 'filter_single_product_image_template' ), 999, 5 );
+		add_filter( 'render_block_woocommerce/product-gallery', array( $this, 'filter_product_gallery_block' ), 999, 2 );
+		add_filter( 'render_block_woocommerce/product-image-gallery', array( $this, 'filter_product_gallery_block' ), 999, 2 );
 	}
 
 	/**
@@ -221,6 +226,15 @@ class WCIPC_Single_Product {
 			'thankyou_subtitle'       => 'Thank you! Your order has been received.',
 			'thankyou_message'        => "প্রিয় {customer_name}, আপনার অর্ডার #{order_number} সফলভাবে গ্রহণ করা হয়েছে।\nআমাদের প্রতিনিধি শীঘ্রই {phone} নম্বরে যোগাযোগ করে ডেলিভারি নিশ্চিত করবেন।",
 			'thankyou_buttons'        => array(),
+		) + (
+			class_exists( 'SwiftSlide_Sanitizer' )
+				? SwiftSlide_Sanitizer::get_product_media_slider_defaults(
+					array(
+						'gallery_border_radius' => 12,
+						'gallery_accent_color'  => '#ea580c',
+					)
+				)
+				: array()
 		);
 	}
 
@@ -1140,22 +1154,127 @@ class WCIPC_Single_Product {
 	}
 
 	/**
+	 * Determine whether the SwiftSlide Product Gallery Media Slider should replace the gallery for a given product.
+	 *
+	 * @param WC_Product|null $product Product object.
+	 * @return bool
+	 */
+	private function is_gallery_slider_active_for_product( $product ) {
+		if ( is_admin() || wp_doing_ajax() || ! $this->is_authorized() ) {
+			return false;
+		}
+		if ( ! function_exists( 'is_product' ) || ! is_product() ) {
+			return false;
+		}
+		$settings = self::get_settings();
+		if ( empty( $settings['slide_gallery_images'] ) ) {
+			return false;
+		}
+		$queried_id = intval( get_queried_object_id() );
+		if ( $queried_id > 0 && class_exists( 'WCIPC_Checkout_Customizer' ) && WCIPC_Checkout_Customizer::detect_page_offer_id( $queried_id ) > 0 ) {
+			return false;
+		}
+		if ( ! ( $product instanceof WC_Product ) ) {
+			$product = ( $queried_id > 0 && function_exists( 'wc_get_product' ) ) ? wc_get_product( $queried_id ) : null;
+		}
+		if ( ! ( $product instanceof WC_Product ) ) {
+			return false;
+		}
+		if ( $queried_id > 0 && intval( $product->get_id() ) !== $queried_id ) {
+			return false;
+		}
+		$gallery_ids = array_values( array_filter( array_map( 'absint', (array) $product->get_gallery_image_ids() ) ) );
+		return ! empty( $gallery_ids );
+	}
+
+	/**
+	 * Override WooCommerce `single-product/product-image.php` with SwiftSlide Product Media Slider
+	 * when "Slide Product Gallery Images" is ON and the product contains Gallery Images.
+	 */
+	public function filter_single_product_image_template( $located, $template_name, $args = array(), $template_path = '', $default_path = '' ) {
+		if ( 'single-product/product-image.php' !== $template_name ) {
+			return $located;
+		}
+
+		$prod = null;
+		if ( ! empty( $GLOBALS['product'] ) && ( $GLOBALS['product'] instanceof WC_Product ) ) {
+			$prod = $GLOBALS['product'];
+		} elseif ( function_exists( 'wc_get_product' ) ) {
+			$prod = wc_get_product( get_queried_object_id() );
+		}
+
+		if ( ! $this->is_gallery_slider_active_for_product( $prod ) ) {
+			return $located;
+		}
+
+		$custom_tpl = FUNNELCRAFTS_PATH . 'templates/single-product-gallery-slider.php';
+		if ( is_readable( $custom_tpl ) ) {
+			return $custom_tpl;
+		}
+		return $located;
+	}
+
+	/**
+	 * Support Block Themes (FSE) `woocommerce/product-gallery` and `woocommerce/product-image-gallery` blocks.
+	 */
+	public function filter_product_gallery_block( $block_content, $block ) {
+		if ( false !== strpos( (string) $block_content, 'wcipc-swiftslide-product-gallery' ) ) {
+			return $block_content;
+		}
+
+		$prod = null;
+		if ( ! empty( $GLOBALS['product'] ) && ( $GLOBALS['product'] instanceof WC_Product ) ) {
+			$prod = $GLOBALS['product'];
+		} elseif ( function_exists( 'wc_get_product' ) ) {
+			$prod = wc_get_product( get_queried_object_id() );
+		}
+
+		if ( ! ( $prod instanceof WC_Product ) || ! $this->is_gallery_slider_active_for_product( $prod ) || ! class_exists( 'SwiftSlide_Shortcode' ) ) {
+			return $block_content;
+		}
+
+		$slider_html = SwiftSlide_Shortcode::render_product_media_slider(
+			$prod,
+			self::get_settings(),
+			array(
+				'context'               => 'single',
+				'include_attachment_id' => true,
+			)
+		);
+		if ( '' === $slider_html ) {
+			return $block_content;
+		}
+
+		$block_name = ( is_array( $block ) && ! empty( $block['blockName'] ) ) ? (string) $block['blockName'] : '';
+		$wrap_cls   = ( 'woocommerce/product-image-gallery' === $block_name )
+			? 'wp-block-woocommerce-product-image-gallery woocommerce-product-gallery wcipc-swiftslide-product-gallery'
+			: 'wp-block-woocommerce-product-gallery woocommerce-product-gallery wcipc-swiftslide-product-gallery';
+
+		return '<div class="' . esc_attr( $wrap_cls ) . '" data-product-id="' . esc_attr( $prod->get_id() ) . '">' . $slider_html . '</div>';
+	}
+
+	/**
 	 * Add body classes on active Single Product Direct Checkout pages.
 	 */
 	public function add_body_classes( $classes ) {
-		if ( ! $this->is_authorized() || ! self::is_active_context() ) {
+		if ( ! $this->is_authorized() ) {
 			return $classes;
 		}
 		if ( function_exists( 'is_product' ) && is_product() ) {
-			$settings  = self::get_settings();
-			$classes[] = 'wcipc-sp-checkout-page';
-			if ( ! empty( $settings['hide_add_to_cart'] ) ) {
-				$classes[] = 'wcipc-sp-hide-atc';
+			if ( $this->is_gallery_slider_active_for_product( null ) ) {
+				$classes[] = 'wcipc-sp-gallery-slider';
 			}
-			if ( ! empty( $settings['landing_canvas'] ) ) {
-				$classes[] = 'wcipc-sp-canvas-page';
+			if ( self::is_active_context() ) {
+				$settings  = self::get_settings();
+				$classes[] = 'wcipc-sp-checkout-page';
+				if ( ! empty( $settings['hide_add_to_cart'] ) ) {
+					$classes[] = 'wcipc-sp-hide-atc';
+				}
+				if ( ! empty( $settings['landing_canvas'] ) ) {
+					$classes[] = 'wcipc-sp-canvas-page';
+				}
 			}
-		} elseif ( class_exists( 'WCIPC_Catalog' ) && WCIPC_Catalog::is_direct_checkout_page() ) {
+		} elseif ( self::is_active_context() && class_exists( 'WCIPC_Catalog' ) && WCIPC_Catalog::is_direct_checkout_page() ) {
 			$classes[] = 'wcipc-sp-checkout-page';
 			$classes[] = 'wcipc-catalog-direct-checkout';
 		}
@@ -1166,10 +1285,25 @@ class WCIPC_Single_Product {
 	 * Enqueue frontend CSS/JS & dynamic button/accent styling on active single product & catalog direct checkout pages.
 	 */
 	public function enqueue_assets() {
-		if ( ! $this->is_authorized() || ! self::is_active_context() ) {
+		if ( ! $this->is_authorized() ) {
 			return;
 		}
-		$is_sp_pg  = ( function_exists( 'is_product' ) && is_product() );
+		$is_sp_pg          = ( function_exists( 'is_product' ) && is_product() );
+		$is_gallery_active = $is_sp_pg && $this->is_gallery_slider_active_for_product( null );
+		$is_active_ctx     = self::is_active_context();
+
+		if ( $is_gallery_active ) {
+			if ( class_exists( 'SwiftSlide_Shortcode' ) ) {
+				SwiftSlide_Shortcode::ensure_assets_registered();
+			}
+			wp_enqueue_style( 'swiftslide-frontend' );
+			wp_enqueue_script( 'swiftslide-frontend' );
+		}
+
+		if ( ! $is_active_ctx ) {
+			return;
+		}
+
 		$is_cat_pg = ( class_exists( 'WCIPC_Catalog' ) && WCIPC_Catalog::is_direct_checkout_page() );
 		if ( ! $is_sp_pg && ! $is_cat_pg ) {
 			return;
@@ -1181,12 +1315,21 @@ class WCIPC_Single_Product {
 		wp_dequeue_script( 'wc-cart-fragments' );
 
 		if ( $is_sp_pg && self::is_canvas_mode_active() ) {
-			foreach ( array( 'woocommerce-general', 'woocommerce-layout', 'photoswipe', 'photoswipe-default-skin' ) as $style_handle ) {
+			$style_handles = array( 'woocommerce-general', 'woocommerce-layout' );
+			if ( ! $is_gallery_active ) {
+				$style_handles[] = 'photoswipe';
+				$style_handles[] = 'photoswipe-default-skin';
+			}
+			foreach ( $style_handles as $style_handle ) {
 				if ( wp_style_is( $style_handle, 'registered' ) ) {
 					wp_enqueue_style( $style_handle );
 				}
 			}
-			foreach ( array( 'zoom', 'flexslider', 'photoswipe-ui-default', 'wc-single-product' ) as $script_handle ) {
+			$script_handles = array( 'wc-single-product' );
+			if ( ! $is_gallery_active ) {
+				array_unshift( $script_handles, 'zoom', 'flexslider', 'photoswipe-ui-default' );
+			}
+			foreach ( $script_handles as $script_handle ) {
 				if ( wp_script_is( $script_handle, 'registered' ) ) {
 					wp_enqueue_script( $script_handle );
 				}
@@ -1477,6 +1620,20 @@ class WCIPC_Single_Product {
 			'thankyou_message'     => isset( $posted['wcipc_sp_ty_message'] ) ? wp_kses_post( $posted['wcipc_sp_ty_message'] ) : '',
 			'thankyou_buttons'     => $clean_buttons,
 		);
+
+		if ( class_exists( 'SwiftSlide_Sanitizer' ) ) {
+			$clean = array_merge(
+				$clean,
+				SwiftSlide_Sanitizer::sanitize_product_media_slider_settings(
+					$posted,
+					'wcipc_sp_',
+					array(
+						'gallery_border_radius' => 12,
+						'gallery_accent_color'  => '#ea580c',
+					)
+				)
+			);
+		}
 
 		update_option( self::OPTION_KEY, $clean, false );
 		self::reset_cache();

@@ -14,13 +14,18 @@ class WCIPC_Catalog {
 	private static $direct_ctx_cache     = null;
 	private static $checking_direct_page = false;
 	private static $direct_markup_cache  = null;
+	private static $rendering_slider     = false;
 
 	/**
 	 * @var WCIPC_License
 	 */
 	private $license;
 
-	private $authorized_cache = null;
+	private $authorized_cache          = null;
+	private $in_loop_item              = false;
+	private $loop_item_slider_rendered = false;
+	private $swap_classic_thumb        = false;
+	private $removed_loop_link_open    = false;
 
 	public function __construct( WCIPC_License $license ) {
 		$this->license = $license;
@@ -47,8 +52,18 @@ class WCIPC_Catalog {
 		add_filter( 'woocommerce_loop_add_to_cart_args', array( $this, 'filter_loop_button_args' ), 999, 2 );
 		add_filter( 'woocommerce_loop_add_to_cart_link', array( $this, 'filter_loop_button_html' ), 999, 3 );
 
-		// WooCommerce Block Theme Product Grid / Product Collection button filter.
+		// WooCommerce Block Theme Product Grid / Product Collection button & image filters.
 		add_filter( 'render_block_woocommerce/product-button', array( $this, 'filter_block_product_button' ), 999, 2 );
+		add_filter( 'render_block_woocommerce/product-image', array( $this, 'filter_block_product_image' ), 999, 2 );
+		add_filter( 'woocommerce_blocks_product_grid_item_html', array( $this, 'filter_blocks_product_grid_item_html' ), 999, 3 );
+
+		// SwiftSlide Catalog Gallery Sliders for classic loops & custom theme thumbnails.
+		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_gallery_slider_assets' ), 30 );
+		add_action( 'woocommerce_before_shop_loop_item', array( $this, 'mark_loop_item_start' ), 1 );
+		add_action( 'woocommerce_before_shop_loop_item', array( $this, 'prepare_classic_loop_link_open' ), 9 );
+		add_action( 'woocommerce_before_shop_loop_item_title', array( $this, 'render_classic_loop_thumbnail_slider' ), 11 );
+		add_action( 'woocommerce_after_shop_loop_item', array( $this, 'mark_loop_item_end' ), 999 );
+		add_filter( 'woocommerce_product_get_image', array( $this, 'filter_loop_product_get_image' ), 999, 5 );
 
 		// Scoped inline CSS in `<head>` (zero FOUC, zero extra HTTP request) & body class marker.
 		add_filter( 'body_class', array( $this, 'add_body_class' ), 20 );
@@ -114,6 +129,15 @@ class WCIPC_Catalog {
 			'center_align_cards'      => true,
 			'card_box_style'          => false,
 			'card_border_radius'      => 12,
+		) + (
+			class_exists( 'SwiftSlide_Sanitizer' )
+				? SwiftSlide_Sanitizer::get_product_media_slider_defaults(
+					array(
+						'gallery_border_radius' => 8,
+						'gallery_accent_color'  => '#ea580c',
+					)
+				)
+				: array()
 		);
 	}
 
@@ -426,6 +450,21 @@ class WCIPC_Catalog {
 	}
 
 	/**
+	 * Determine whether the current frontend page matches the Catalog Customizer scope setting.
+	 */
+	private function matches_configured_scope( array $settings ) {
+		if ( 'archives_only' === ( $settings['scope'] ?? 'all_grids' ) ) {
+			return (
+				( function_exists( 'is_shop' ) && is_shop() ) ||
+				( function_exists( 'is_product_category' ) && is_product_category() ) ||
+				( function_exists( 'is_product_tag' ) && is_product_tag() ) ||
+				( function_exists( 'is_product_taxonomy' ) && is_product_taxonomy() )
+			);
+		}
+		return true;
+	}
+
+	/**
 	 * Determine whether catalog customization should apply on the current frontend page.
 	 */
 	private function should_apply_on_current_page() {
@@ -438,17 +477,180 @@ class WCIPC_Catalog {
 			return false;
 		}
 
-		if ( 'archives_only' === ( $settings['scope'] ?? 'all_grids' ) ) {
-			$is_archive = (
-				( function_exists( 'is_shop' ) && is_shop() ) ||
-				( function_exists( 'is_product_category' ) && is_product_category() ) ||
-				( function_exists( 'is_product_tag' ) && is_product_tag() ) ||
-				( function_exists( 'is_product_taxonomy' ) && is_product_taxonomy() )
-			);
-			return $is_archive;
+		return $this->matches_configured_scope( $settings );
+	}
+
+	/**
+	 * Determine whether SwiftSlide Catalog Product Media Sliders should apply on the current frontend page.
+	 */
+	private function should_apply_gallery_slider() {
+		if ( is_admin() || wp_doing_ajax() || ! $this->is_authorized() ) {
+			return false;
+		}
+		if ( self::is_direct_checkout_page() ) {
+			return false;
+		}
+		$settings = self::get_settings();
+		if ( empty( $settings['slide_gallery_images'] ) ) {
+			return false;
+		}
+		return $this->matches_configured_scope( $settings );
+	}
+
+	/**
+	 * Enqueue SwiftSlide frontend CSS & JS early when Catalog Gallery Sliders are enabled.
+	 */
+	public function enqueue_gallery_slider_assets() {
+		if ( ! $this->should_apply_gallery_slider() ) {
+			return;
+		}
+		if ( class_exists( 'SwiftSlide_Shortcode' ) ) {
+			SwiftSlide_Shortcode::ensure_assets_registered();
+		}
+		wp_enqueue_style( 'swiftslide-frontend' );
+		wp_enqueue_script( 'swiftslide-frontend' );
+	}
+
+	/**
+	 * Render a catalog product's SwiftSlide media slider if it contains Gallery Images.
+	 */
+	private function render_catalog_slider_for_product( WC_Product $product, $link = '', $extra_class = '' ) {
+		if ( ! class_exists( 'SwiftSlide_Shortcode' ) ) {
+			return '';
+		}
+		$gallery_ids = array_values( array_filter( array_map( 'absint', (array) $product->get_gallery_image_ids() ) ) );
+		if ( empty( $gallery_ids ) ) {
+			return '';
 		}
 
-		return true;
+		self::$rendering_slider = true;
+		try {
+			return SwiftSlide_Shortcode::render_product_media_slider(
+				$product,
+				self::get_settings(),
+				array(
+					'context'     => 'catalog',
+					'link'        => $link,
+					'extra_class' => $extra_class,
+				)
+			);
+		} finally {
+			self::$rendering_slider = false;
+		}
+	}
+
+	public function mark_loop_item_start() {
+		$this->in_loop_item              = true;
+		$this->loop_item_slider_rendered = false;
+		$this->swap_classic_thumb        = false;
+		$this->removed_loop_link_open    = false;
+	}
+
+	public function mark_loop_item_end() {
+		if ( $this->swap_classic_thumb ) {
+			$this->swap_classic_thumb = false;
+			add_action( 'woocommerce_before_shop_loop_item_title', 'woocommerce_template_loop_product_thumbnail', 10 );
+		}
+		if ( $this->removed_loop_link_open ) {
+			$this->removed_loop_link_open = false;
+			add_action( 'woocommerce_before_shop_loop_item', 'woocommerce_template_loop_product_link_open', 10 );
+		}
+		$this->in_loop_item              = false;
+		$this->loop_item_slider_rendered = false;
+	}
+
+	/**
+	 * Before `woocommerce_template_loop_product_link_open` fires at priority 10, defer the outer loop link
+	 * until right after the SwiftSlide gallery slider so there are never nested <a> or button-in-anchor tags.
+	 */
+	public function prepare_classic_loop_link_open() {
+		if ( ! $this->should_apply_gallery_slider() ) {
+			return;
+		}
+		$prod = ( ! empty( $GLOBALS['product'] ) && ( $GLOBALS['product'] instanceof WC_Product ) ) ? $GLOBALS['product'] : null;
+		if ( ! $prod ) {
+			return;
+		}
+		$gallery_ids = array_values( array_filter( array_map( 'absint', (array) $prod->get_gallery_image_ids() ) ) );
+		if ( empty( $gallery_ids ) ) {
+			return;
+		}
+		if (
+			10 === has_action( 'woocommerce_before_shop_loop_item', 'woocommerce_template_loop_product_link_open' ) &&
+			10 === has_action( 'woocommerce_before_shop_loop_item_title', 'woocommerce_template_loop_product_thumbnail' )
+		) {
+			remove_action( 'woocommerce_before_shop_loop_item', 'woocommerce_template_loop_product_link_open', 10 );
+			remove_action( 'woocommerce_before_shop_loop_item_title', 'woocommerce_template_loop_product_thumbnail', 10 );
+			$this->removed_loop_link_open = true;
+			$this->swap_classic_thumb     = true;
+		}
+	}
+
+	/**
+	 * Output the SwiftSlide product media slider inside classic WooCommerce shop/category loops
+	 * and restore standard WooCommerce loop hooks cleanly for subsequent products.
+	 */
+	public function render_classic_loop_thumbnail_slider() {
+		if ( ! $this->swap_classic_thumb ) {
+			return;
+		}
+		$was_link_removed             = $this->removed_loop_link_open;
+		$this->swap_classic_thumb     = false;
+		$this->removed_loop_link_open = false;
+
+		add_action( 'woocommerce_before_shop_loop_item_title', 'woocommerce_template_loop_product_thumbnail', 10 );
+		if ( $was_link_removed ) {
+			add_action( 'woocommerce_before_shop_loop_item', 'woocommerce_template_loop_product_link_open', 10 );
+		}
+
+		$prod = ( ! empty( $GLOBALS['product'] ) && ( $GLOBALS['product'] instanceof WC_Product ) ) ? $GLOBALS['product'] : null;
+		if ( ! $prod ) {
+			if ( $was_link_removed ) {
+				woocommerce_template_loop_product_link_open();
+			}
+			woocommerce_template_loop_product_thumbnail();
+			return;
+		}
+
+		$permalink   = (string) $prod->get_permalink();
+		$slider_html = $this->render_catalog_slider_for_product( $prod, $permalink );
+		if ( '' === $slider_html ) {
+			if ( $was_link_removed ) {
+				woocommerce_template_loop_product_link_open();
+			}
+			woocommerce_template_loop_product_thumbnail();
+			return;
+		}
+
+		$this->loop_item_slider_rendered = true;
+		echo '<div class="wcipc-cat-gallery-slider-wrap">' . $slider_html . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped HTML from SwiftSlide_Shortcode::render_product_media_slider().
+		if ( $was_link_removed ) {
+			woocommerce_template_loop_product_link_open();
+		}
+	}
+
+	/**
+	 * Fallback for themes (Astra, Kadence, OceanWP, etc.) that call `$product->get_image()` inside custom thumbnail wrappers.
+	 */
+	public function filter_loop_product_get_image( $image, $product, $size = 'woocommerce_thumbnail', $attr = array(), $placeholder = true ) {
+		if (
+			! $this->in_loop_item ||
+			$this->loop_item_slider_rendered ||
+			self::$rendering_slider ||
+			! ( $product instanceof WC_Product ) ||
+			! $this->should_apply_gallery_slider()
+		) {
+			return $image;
+		}
+
+		// Render slides without inner <a> tags so we never create nested anchors inside theme thumbnail links.
+		$slider_html = $this->render_catalog_slider_for_product( $product, '' );
+		if ( '' === $slider_html ) {
+			return $image;
+		}
+
+		$this->loop_item_slider_rendered = true;
+		return '<div class="wcipc-cat-gallery-slider-wrap wcipc-cat-gallery-slider-wrap--inline">' . $slider_html . '</div>';
 	}
 
 	/**
@@ -919,6 +1121,91 @@ class WCIPC_Catalog {
 	}
 
 	/**
+	 * Rewrite WooCommerce Block Theme `woocommerce/product-image` blocks to slide product gallery images when present.
+	 */
+	public function filter_block_product_image( $block_content, $block ) {
+		if ( '' === trim( (string) $block_content ) || false !== strpos( (string) $block_content, 'wcipc-cat-gallery-slider-wrap' ) || ! $this->should_apply_gallery_slider() ) {
+			return $block_content;
+		}
+
+		$product_id = 0;
+		if ( ! empty( $GLOBALS['product'] ) && ( $GLOBALS['product'] instanceof WC_Product ) ) {
+			$product_id = intval( $GLOBALS['product']->get_id() );
+		} elseif ( preg_match( '/data-product[_-]id=["\'](\d+)["\']/', (string) $block_content, $m ) ) {
+			$product_id = intval( $m[1] );
+		} elseif ( get_the_ID() > 0 && 'product' === get_post_type( get_the_ID() ) ) {
+			$product_id = intval( get_the_ID() );
+		}
+
+		if ( $product_id <= 0 ) {
+			return $block_content;
+		}
+
+		$product = wc_get_product( $product_id );
+		if ( ! ( $product instanceof WC_Product ) ) {
+			return $block_content;
+		}
+
+		$has_link    = ( false !== stripos( (string) $block_content, '<a ' ) );
+		$slider_html = $this->render_catalog_slider_for_product( $product, $has_link ? (string) $product->get_permalink() : '' );
+		if ( '' === $slider_html ) {
+			return $block_content;
+		}
+
+		$badge_html = '';
+		if ( preg_match( '/<div[^>]*wc-block-components-product-sale-badge[^>]*>.*?<\/div>/is', (string) $block_content, $bm ) ) {
+			$badge_html = $bm[0];
+		} elseif ( preg_match( '/<span[^>]*wc-block-grid__product-onsale[^>]*>.*?<\/span>/is', (string) $block_content, $bm ) ) {
+			$badge_html = $bm[0];
+		}
+
+		return '<div class="wc-block-components-product-image wc-block-grid__product-image wcipc-cat-gallery-slider-wrap">' . $badge_html . $slider_html . '</div>';
+	}
+
+	/**
+	 * Support legacy WooCommerce Product Grid blocks (`wc-block-grid__product`) when products have Gallery Images.
+	 */
+	public function filter_blocks_product_grid_item_html( $html, $data, $product ) {
+		if (
+			'' === trim( (string) $html ) ||
+			! ( $product instanceof WC_Product ) ||
+			false !== strpos( (string) $html, 'wcipc-cat-gallery-slider-wrap' ) ||
+			! $this->should_apply_gallery_slider()
+		) {
+			return $html;
+		}
+
+		$permalink   = (string) $product->get_permalink();
+		$slider_html = $this->render_catalog_slider_for_product( $product, $permalink );
+		if ( '' === $slider_html ) {
+			return $html;
+		}
+
+		$img_div_pattern = '<div[^>]*class=["\'][^"\']*wc-block-grid__product-image[^"\']*["\'][^>]*>(?:(?!<\/?div\b).|<div\b[^>]*>.*?<\/div>)*<\/div>';
+		$linked_pattern  = '/(<a\b[^>]*class=["\'][^"\']*wc-block-grid__product-link[^"\']*["\'][^>]*>)\s*' . $img_div_pattern . '/is';
+
+		if ( preg_match( $linked_pattern, (string) $html ) ) {
+			return preg_replace_callback(
+				$linked_pattern,
+				function ( $matches ) use ( $slider_html ) {
+					return '<div class="wc-block-grid__product-image wcipc-cat-gallery-slider-wrap">' . $slider_html . '</div>' . $matches[1];
+				},
+				(string) $html,
+				1
+			);
+		}
+
+		return preg_replace_callback(
+			'/' . $img_div_pattern . '/is',
+			function () use ( $slider_html ) {
+				return '<div class="wc-block-grid__product-image wcipc-cat-gallery-slider-wrap">' . $slider_html . '</div>';
+			},
+			(string) $html,
+			1
+		);
+	}
+
+	/**
 	 * Whether Independent Blank Canvas Mode is active for Catalog/Category pages or Catalog Direct Checkout.
 	 */
 	public static function is_canvas_mode_active() {
@@ -946,6 +1233,9 @@ class WCIPC_Catalog {
 	public function add_body_class( $classes ) {
 		if ( $this->should_apply_on_current_page() ) {
 			$classes[] = 'wcipc-catalog-active';
+		}
+		if ( $this->should_apply_gallery_slider() ) {
+			$classes[] = 'wcipc-catalog-gallery-slider';
 		}
 		if ( $this->is_authorized() && self::is_canvas_mode_active() ) {
 			$classes[] = 'wcipc-cat-canvas-page';
@@ -1179,8 +1469,8 @@ class WCIPC_Catalog {
 					transform:translateY(-2px);
 					box-shadow:0 10px 24px rgba(15,23,42,.09) !important;
 				}
-				body.wcipc-catalog-active ul.products li.product img,
-				body.wcipc-catalog-active .wc-block-grid__product img{
+				body.wcipc-catalog-active ul.products li.product img:not(.swiftslide-img),
+				body.wcipc-catalog-active .wc-block-grid__product img:not(.swiftslide-img){
 					border-radius:%2$dpx !important;
 				}',
 				$card_rad,
@@ -1363,6 +1653,20 @@ class WCIPC_Catalog {
 			'card_box_style'          => ! empty( $posted['wcipc_cat_card_box'] ),
 			'card_border_radius'      => max( 0, min( 32, intval( $posted['wcipc_cat_card_radius'] ?? 12 ) ) ),
 		);
+
+		if ( class_exists( 'SwiftSlide_Sanitizer' ) ) {
+			$clean = array_merge(
+				$clean,
+				SwiftSlide_Sanitizer::sanitize_product_media_slider_settings(
+					$posted,
+					'wcipc_cat_',
+					array(
+						'gallery_border_radius' => 8,
+						'gallery_accent_color'  => '#ea580c',
+					)
+				)
+			);
+		}
 
 		update_option( self::OPTION_KEY, $clean, false );
 		self::reset_cache();

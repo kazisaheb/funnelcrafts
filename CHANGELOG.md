@@ -1,5 +1,10 @@
 # FunnelCrafts Changelog
 
+## 1.4.0
+- Added Slide Product Gallery Images (SwiftSlide Mobile View) in Product Page Direct Checkout: slides all product gallery images when enabled and the product contains gallery images, with global product media slider settings (1-2 images, gap, aspect ratio, speeds, controls, appearance, live preview, and variable product variation image sync).
+- Added Slide Product Gallery Images (SwiftSlide Mobile View) in Catalog & Category Page Customizer: slides product gallery images across Shop, Category, Block, and classic WooCommerce product grids with full global media slider controls and live preview.
+- Hardened SwiftSlide frontend arrow/dot click isolation, touch swipe click suppression, AJAX grid re-initialization, and theme CSS compatibility for WooCommerce product cards and single product galleries.
+
 ## 1.3.2
 - Fixed PHP Warning on Frontend: Moved wc_ajax_act and is_wc_ajax initialization before the navigation exclusion check in funnelcrafts.php so undefined variable warnings never occur.
 - Verified Plugin Integrity: Audited all core PHP modules and templates for variable initialization, callback bindings, and cross-file symbol safety while preserving all SwiftSlide mobile 1/2 settings, Thank You Blank Canvas mode (ON by default), fast checkout order processing, and updated metadata.

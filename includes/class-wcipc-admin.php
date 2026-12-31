@@ -226,9 +226,29 @@ class WCIPC_Admin {
 			);
 		}
 
+		$is_slider_preview_view = in_array( $cur_view, array( 'product_checkout', 'catalog' ), true );
+		if ( $is_slider_preview_view ) {
+			wp_enqueue_style(
+				'swiftslide-frontend',
+				WCIPC_URL . 'assets/css/swiftslide-frontend.css',
+				array(),
+				SWIFTSLIDE_VERSION
+			);
+			wp_enqueue_script(
+				'swiftslide-frontend',
+				WCIPC_URL . 'assets/js/swiftslide-frontend.js',
+				array(),
+				SWIFTSLIDE_VERSION,
+				true
+			);
+		}
+
 		$admin_js_deps = array( 'jquery', 'jquery-ui-sortable', 'wp-color-picker', 'wc-enhanced-select' );
 		if ( false !== $code_editor_settings ) {
 			$admin_js_deps[] = 'code-editor';
+		}
+		if ( $is_slider_preview_view ) {
+			$admin_js_deps[] = 'swiftslide-frontend';
 		}
 
 		wp_enqueue_script(
@@ -1304,6 +1324,246 @@ class WCIPC_Admin {
 									</button>
 								</div>
 							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Render reusable SwiftSlide Product Media Slider settings & live preview card
+	 * shared cleanly by Product Page Direct Checkout and Catalog & Category Page Customizer.
+	 */
+	private function render_gallery_slider_settings_card( array $args ) {
+		$prefix          = (string) ( $args['prefix'] ?? 'wcipc_sp_' );
+		$context         = (string) ( $args['context'] ?? 'product' );
+		$settings        = is_array( $args['settings'] ?? null ) ? $args['settings'] : array();
+		$defaults        = class_exists( 'SwiftSlide_Sanitizer' )
+			? SwiftSlide_Sanitizer::get_product_media_slider_defaults(
+				array(
+					'gallery_border_radius' => ( 'catalog' === $context ) ? 8 : 12,
+					'gallery_accent_color'  => '#ea580c',
+				)
+			)
+			: array();
+		$s               = wp_parse_args( $settings, $defaults );
+		$presets         = class_exists( 'SwiftSlide_Sanitizer' ) ? SwiftSlide_Sanitizer::get_aspect_ratio_presets() : array( '1:1' => '1:1 Square', '4:5' => '4:5 Portrait', 'custom' => 'Custom Ratio' );
+		$is_on           = ! empty( $s['slide_gallery_images'] );
+		$slides_to_show  = max( 1, min( 2, intval( $s['gallery_slides_to_show'] ?? 1 ) ) );
+		$gap             = max( 0, min( 32, intval( $s['gallery_gap'] ?? 10 ) ) );
+		$ratio           = (string) ( $s['gallery_aspect_ratio'] ?? '1:1' );
+		$ratio_w         = max( 1, min( 100, intval( $s['gallery_custom_ratio_w'] ?? 1 ) ) );
+		$ratio_h         = max( 1, min( 100, intval( $s['gallery_custom_ratio_h'] ?? 1 ) ) );
+		$speed           = max( 500, min( 20000, intval( $s['gallery_speed'] ?? 3000 ) ) );
+		$trans_speed     = max( 150, min( 2000, intval( $s['gallery_transition_speed'] ?? 450 ) ) );
+		$arrows_mode     = (string) ( $s['gallery_arrows_mode'] ?? 'hover' );
+		$image_fit       = (string) ( $s['gallery_image_fit'] ?? 'cover' );
+		$radius          = max( 0, min( 48, intval( $s['gallery_border_radius'] ?? 12 ) ) );
+		$max_width       = max( 0, min( 2400, intval( $s['gallery_max_width'] ?? 0 ) ) );
+		$accent          = sanitize_hex_color( (string) ( $s['gallery_accent_color'] ?? '#ea580c' ) ) ?: '#ea580c';
+		$allow_max_width = ! empty( $args['allow_max_width'] );
+		$title           = (string) ( $args['title'] ?? __( 'Slide Product Gallery Images', 'funnelcrafts' ) );
+		$desc            = (string) ( $args['description'] ?? '' );
+		$preview_title   = (string) ( $args['preview_title'] ?? __( 'Live Product Media Slider Preview', 'funnelcrafts' ) );
+		?>
+		<div class="wcipc-settings-card wcipc-gallery-slider-card" data-gallery-slider-card="1" data-gs-prefix="<?php echo esc_attr( $prefix ); ?>" data-gs-context="<?php echo esc_attr( $context ); ?>">
+			<div class="wcipc-settings-card-head">
+				<div>
+					<h3 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+						<span><?php echo esc_html( $title ); ?></span>
+						<span class="wcipc-gs-badge"><?php esc_html_e( 'SwiftSlide Mobile View', 'funnelcrafts' ); ?></span>
+					</h3>
+					<p><?php echo esc_html( $desc ); ?></p>
+				</div>
+				<label class="wcipc-switch" title="<?php esc_attr_e( 'Slide Product Gallery Images', 'funnelcrafts' ); ?>">
+					<input type="checkbox" class="wcipc-gs-master-toggle" id="<?php echo esc_attr( $prefix . 'slide_gallery_images' ); ?>" name="<?php echo esc_attr( $prefix . 'slide_gallery_images' ); ?>" value="1" <?php checked( $is_on ); ?>>
+					<span class="wcipc-switch-slider"></span>
+				</label>
+			</div>
+
+			<div class="wcipc-gs-body" id="<?php echo esc_attr( $prefix . 'gallery_slider_body' ); ?>" style="<?php echo $is_on ? '' : 'display:none;'; ?>">
+				<div class="wcipc-settings-card-body">
+					<div class="wcipc-btn-split">
+						<div class="wcipc-stack" style="gap:18px;">
+							<!-- Section 1: SwiftSlide Mobile-View Layout & Timing -->
+							<div>
+								<h4 class="wcipc-cat-subhead"><?php esc_html_e( '1. SwiftSlide Mobile-View Layout & Speed', 'funnelcrafts' ); ?></h4>
+								<div class="wcipc-form-grid">
+									<div class="wcipc-field wcipc-field--full">
+										<div class="wcipc-gs-field-head">
+											<label><?php esc_html_e( 'Images Displayed at Once', 'funnelcrafts' ); ?></label>
+											<span class="wcipc-gs-pill" data-gs-display="slides_to_show"><?php echo esc_html( $slides_to_show ); ?></span>
+										</div>
+										<div class="wcipc-gs-count-selector" role="radiogroup">
+											<?php for ( $i = 1; $i <= 2; $i++ ) : ?>
+												<label class="wcipc-gs-count-opt <?php echo $slides_to_show === $i ? 'is-selected' : ''; ?>">
+													<input type="radio" name="<?php echo esc_attr( $prefix . 'gallery_slides_to_show' ); ?>" value="<?php echo esc_attr( $i ); ?>" data-gs-setting="slides_to_show" <?php checked( $slides_to_show, $i ); ?>>
+													<span><?php echo esc_html( sprintf( _n( '%d Image', '%d Images', $i, 'funnelcrafts' ), $i ) ); ?></span>
+												</label>
+											<?php endfor; ?>
+										</div>
+									</div>
+
+									<div class="wcipc-field wcipc-field--full wcipc-gs-gap-field" style="<?php echo ( 2 === $slides_to_show ) ? '' : 'display:none;'; ?>">
+										<div class="wcipc-gs-field-head">
+											<label for="<?php echo esc_attr( $prefix . 'gallery_gap' ); ?>"><?php esc_html_e( 'Slide Spacing (Gap)', 'funnelcrafts' ); ?></label>
+											<span class="wcipc-gs-pill"><span data-gs-display="gap"><?php echo esc_html( $gap ); ?></span> px</span>
+										</div>
+										<input type="range" class="wcipc-gs-range" id="<?php echo esc_attr( $prefix . 'gallery_gap' ); ?>" name="<?php echo esc_attr( $prefix . 'gallery_gap' ); ?>" min="0" max="32" step="2" value="<?php echo esc_attr( $gap ); ?>" data-gs-setting="gap">
+									</div>
+
+									<div class="wcipc-field wcipc-field--full">
+										<label><?php esc_html_e( 'Product Media Aspect Ratio', 'funnelcrafts' ); ?></label>
+										<div class="wcipc-gs-ratio-grid">
+											<?php foreach ( $presets as $r_key => $r_label ) : ?>
+												<label class="wcipc-gs-ratio-chip <?php echo $ratio === $r_key ? 'is-selected' : ''; ?>">
+													<input type="radio" name="<?php echo esc_attr( $prefix . 'gallery_aspect_ratio' ); ?>" value="<?php echo esc_attr( $r_key ); ?>" data-gs-setting="aspect_ratio" <?php checked( $ratio, $r_key ); ?>>
+													<span><?php echo 'custom' === $r_key ? esc_html__( 'Custom', 'funnelcrafts' ) : esc_html( $r_key ); ?></span>
+												</label>
+											<?php endforeach; ?>
+										</div>
+										<div class="wcipc-gs-custom-ratio-row" style="<?php echo 'custom' === $ratio ? '' : 'display:none;'; ?>">
+											<div class="wcipc-gs-inline-input">
+												<span><?php esc_html_e( 'W', 'funnelcrafts' ); ?></span>
+												<input type="number" class="wcipc-input" min="1" max="100" name="<?php echo esc_attr( $prefix . 'gallery_custom_ratio_w' ); ?>" value="<?php echo esc_attr( $ratio_w ); ?>" data-gs-setting="custom_ratio_w">
+											</div>
+											<span class="wcipc-gs-ratio-colon">:</span>
+											<div class="wcipc-gs-inline-input">
+												<span><?php esc_html_e( 'H', 'funnelcrafts' ); ?></span>
+												<input type="number" class="wcipc-input" min="1" max="100" name="<?php echo esc_attr( $prefix . 'gallery_custom_ratio_h' ); ?>" value="<?php echo esc_attr( $ratio_h ); ?>" data-gs-setting="custom_ratio_h">
+											</div>
+										</div>
+									</div>
+
+									<div class="wcipc-field">
+										<div class="wcipc-gs-field-head">
+											<label for="<?php echo esc_attr( $prefix . 'gallery_speed' ); ?>"><?php esc_html_e( 'Autoplay Speed', 'funnelcrafts' ); ?></label>
+											<span class="wcipc-gs-pill"><span data-gs-display="speed"><?php echo esc_html( $speed ); ?></span> ms</span>
+										</div>
+										<input type="range" class="wcipc-gs-range" id="<?php echo esc_attr( $prefix . 'gallery_speed' ); ?>" name="<?php echo esc_attr( $prefix . 'gallery_speed' ); ?>" min="500" max="15000" step="100" value="<?php echo esc_attr( $speed ); ?>" data-gs-setting="speed">
+									</div>
+
+									<div class="wcipc-field">
+										<div class="wcipc-gs-field-head">
+											<label for="<?php echo esc_attr( $prefix . 'gallery_transition_speed' ); ?>"><?php esc_html_e( 'Transition Speed', 'funnelcrafts' ); ?></label>
+											<span class="wcipc-gs-pill"><span data-gs-display="transition_speed"><?php echo esc_html( $trans_speed ); ?></span> ms</span>
+										</div>
+										<input type="range" class="wcipc-gs-range" id="<?php echo esc_attr( $prefix . 'gallery_transition_speed' ); ?>" name="<?php echo esc_attr( $prefix . 'gallery_transition_speed' ); ?>" min="150" max="2000" step="50" value="<?php echo esc_attr( $trans_speed ); ?>" data-gs-setting="transition_speed">
+									</div>
+								</div>
+							</div>
+
+							<hr style="border:none;border-top:1px solid #f1f5f9;margin:2px 0;">
+
+							<!-- Section 2: Controls & Interaction -->
+							<div>
+								<h4 class="wcipc-cat-subhead"><?php esc_html_e( '2. Controls & Interaction (Global Product Sliders)', 'funnelcrafts' ); ?></h4>
+								<div class="wcipc-toggles-grid" style="margin-bottom:14px;">
+									<?php
+									$gs_toggles = array(
+										'autoplay'       => array( __( 'Autoplay Slides', 'funnelcrafts' ), __( 'Automatically slide product gallery photos', 'funnelcrafts' ) ),
+										'loop'           => array( __( 'Infinite Seamless Loop', 'funnelcrafts' ), __( 'Continuously loop images without jumping back', 'funnelcrafts' ) ),
+										'touch_drag'     => array( __( 'Touch Swipe Gesture', 'funnelcrafts' ), __( 'Swipe images smoothly with fingers on mobile', 'funnelcrafts' ) ),
+										'mouse_drag'     => array( __( 'Mouse Click & Drag', 'funnelcrafts' ), __( 'Grab and drag images with mouse on desktop', 'funnelcrafts' ) ),
+										'pause_on_hover' => array( __( 'Pause Autoplay on Hover', 'funnelcrafts' ), __( 'Pause sliding when hovering over the product image', 'funnelcrafts' ) ),
+										'hover_move'     => array( __( 'Hover-Edge Glide Move', 'funnelcrafts' ), __( 'Gently glide slides when hovering left or right edge', 'funnelcrafts' ) ),
+										'show_dots'      => array( __( 'Pagination Dots', 'funnelcrafts' ), __( 'Show clickable indicator dots below slider', 'funnelcrafts' ) ),
+										'keyboard_nav'   => array( __( 'Keyboard Arrow Keys', 'funnelcrafts' ), __( 'Allow navigating slides with Left / Right keys', 'funnelcrafts' ) ),
+									);
+									foreach ( $gs_toggles as $t_key => $t_copy ) :
+										$opt_key = 'gallery_' . $t_key;
+										?>
+										<label class="wcipc-toggle-tile">
+											<span>
+												<span class="wcipc-toggle-title"><?php echo esc_html( $t_copy[0] ); ?></span>
+												<span class="wcipc-toggle-sub"><?php echo esc_html( $t_copy[1] ); ?></span>
+											</span>
+											<span class="wcipc-switch">
+												<input type="checkbox" name="<?php echo esc_attr( $prefix . $opt_key ); ?>" value="1" data-gs-setting="<?php echo esc_attr( $t_key ); ?>" <?php checked( ! empty( $s[ $opt_key ] ) ); ?>>
+												<span class="wcipc-switch-slider"></span>
+											</span>
+										</label>
+									<?php endforeach; ?>
+								</div>
+
+								<div class="wcipc-form-grid">
+									<div class="wcipc-field wcipc-field--full">
+										<label for="<?php echo esc_attr( $prefix . 'gallery_arrows_mode' ); ?>"><?php esc_html_e( 'Navigation Arrows Visibility', 'funnelcrafts' ); ?></label>
+										<select id="<?php echo esc_attr( $prefix . 'gallery_arrows_mode' ); ?>" name="<?php echo esc_attr( $prefix . 'gallery_arrows_mode' ); ?>" class="wcipc-select" data-gs-setting="arrows_mode">
+											<option value="hover" <?php selected( $arrows_mode, 'hover' ); ?>><?php esc_html_e( 'Reveal on Hover (Recommended)', 'funnelcrafts' ); ?></option>
+											<option value="always" <?php selected( $arrows_mode, 'always' ); ?>><?php esc_html_e( 'Always Visible', 'funnelcrafts' ); ?></option>
+											<option value="none" <?php selected( $arrows_mode, 'none' ); ?>><?php esc_html_e( 'Hidden', 'funnelcrafts' ); ?></option>
+										</select>
+									</div>
+								</div>
+							</div>
+
+							<hr style="border:none;border-top:1px solid #f1f5f9;margin:2px 0;">
+
+							<!-- Section 3: Style & Presentation -->
+							<div>
+								<h4 class="wcipc-cat-subhead"><?php esc_html_e( '3. Style & Appearance', 'funnelcrafts' ); ?></h4>
+								<div class="wcipc-form-grid">
+									<div class="wcipc-field">
+										<label for="<?php echo esc_attr( $prefix . 'gallery_image_fit' ); ?>"><?php esc_html_e( 'Image Auto-Resize Mode', 'funnelcrafts' ); ?></label>
+										<select id="<?php echo esc_attr( $prefix . 'gallery_image_fit' ); ?>" name="<?php echo esc_attr( $prefix . 'gallery_image_fit' ); ?>" class="wcipc-select" data-gs-setting="image_fit">
+											<option value="cover" <?php selected( $image_fit, 'cover' ); ?>><?php esc_html_e( 'Auto-Crop & Fill Ratio (Cover)', 'funnelcrafts' ); ?></option>
+											<option value="contain" <?php selected( $image_fit, 'contain' ); ?>><?php esc_html_e( 'Fit Whole Image Inside Ratio (Contain)', 'funnelcrafts' ); ?></option>
+										</select>
+									</div>
+
+									<div class="wcipc-field">
+										<div class="wcipc-gs-field-head">
+											<label for="<?php echo esc_attr( $prefix . 'gallery_border_radius' ); ?>"><?php esc_html_e( 'Image Corner Radius', 'funnelcrafts' ); ?></label>
+											<span class="wcipc-gs-pill"><span data-gs-display="border_radius"><?php echo esc_html( $radius ); ?></span> px</span>
+										</div>
+										<input type="range" class="wcipc-gs-range" id="<?php echo esc_attr( $prefix . 'gallery_border_radius' ); ?>" name="<?php echo esc_attr( $prefix . 'gallery_border_radius' ); ?>" min="0" max="48" step="2" value="<?php echo esc_attr( $radius ); ?>" data-gs-setting="border_radius">
+									</div>
+
+									<?php if ( $allow_max_width ) : ?>
+										<div class="wcipc-field wcipc-field--full">
+											<div class="wcipc-gs-field-head">
+												<label for="<?php echo esc_attr( $prefix . 'gallery_max_width' ); ?>"><?php esc_html_e( 'Max Slider Width (0 = Full Container Width)', 'funnelcrafts' ); ?></label>
+												<span class="wcipc-gs-pill"><span data-gs-display="max_width"><?php echo esc_html( $max_width ); ?></span> px</span>
+											</div>
+											<input type="range" class="wcipc-gs-range" id="<?php echo esc_attr( $prefix . 'gallery_max_width' ); ?>" name="<?php echo esc_attr( $prefix . 'gallery_max_width' ); ?>" min="0" max="1600" step="20" value="<?php echo esc_attr( $max_width ); ?>" data-gs-setting="max_width">
+										</div>
+									<?php endif; ?>
+
+									<div class="wcipc-field wcipc-field--full">
+										<label for="<?php echo esc_attr( $prefix . 'gallery_accent_color' ); ?>"><?php esc_html_e( 'Accent Color (Active Dots & Arrows)', 'funnelcrafts' ); ?></label>
+										<div class="wcipc-gs-color-row">
+											<input type="text" id="<?php echo esc_attr( $prefix . 'gallery_accent_color' ); ?>" name="<?php echo esc_attr( $prefix . 'gallery_accent_color' ); ?>" class="wcipc-gs-color-field" data-gs-setting="accent_color" value="<?php echo esc_attr( $accent ); ?>">
+											<div class="wcipc-gs-swatches">
+												<?php foreach ( array( '#ea580c', '#4f46e5', '#0ea5e9', '#10b981', '#e11d48', '#111827' ) as $sw ) : ?>
+													<button type="button" class="wcipc-gs-swatch" data-gs-swatch="<?php echo esc_attr( $sw ); ?>" style="background:<?php echo esc_attr( $sw ); ?>;" aria-label="<?php echo esc_attr( $sw ); ?>"></button>
+												<?php endforeach; ?>
+											</div>
+										</div>
+									</div>
+								</div>
+							</div>
+						</div>
+
+						<!-- Live Interactive SwiftSlide Preview -->
+						<div class="wcipc-preview-device wcipc-gs-preview-device">
+							<div class="wcipc-preview-eyebrow">
+								<span><?php echo esc_html( $preview_title ); ?></span>
+								<div style="display:flex;align-items:center;gap:6px;">
+									<span class="wcipc-gs-meta-pill"></span>
+									<button type="button" class="wcipc-gs-restart-btn" title="<?php esc_attr_e( 'Restart preview', 'funnelcrafts' ); ?>" aria-label="<?php esc_attr_e( 'Restart preview', 'funnelcrafts' ); ?>">
+										<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+									</button>
+								</div>
+							</div>
+							<div class="wcipc-gs-preview-stage <?php echo 'catalog' === $context ? 'is-catalog-stage' : 'is-product-stage'; ?>">
+								<div class="wcipc-gs-preview-mount"></div>
+							</div>
+							<p class="wcipc-help" style="margin-top:10px;text-align:center;">
+								<?php esc_html_e( 'Applies automatically to products containing Gallery Images (Main Image + Gallery Images). Products without gallery images remain unchanged.', 'funnelcrafts' ); ?>
+							</p>
 						</div>
 					</div>
 				</div>
@@ -2680,9 +2940,9 @@ class WCIPC_Admin {
 							<span class="wcipc-nav-divider" aria-hidden="true"></span>
 							<?php
 							$sp_nav_opts     = class_exists( 'WCIPC_Single_Product' ) ? WCIPC_Single_Product::get_settings() : array();
-							$sp_nav_enabled  = ! empty( $sp_nav_opts['enabled'] );
+							$sp_nav_enabled  = ! empty( $sp_nav_opts['enabled'] ) || ! empty( $sp_nav_opts['slide_gallery_images'] );
 							$cat_nav_opts    = class_exists( 'WCIPC_Catalog' ) ? WCIPC_Catalog::get_settings() : array();
-							$cat_nav_enabled = ! empty( $cat_nav_opts['enabled'] );
+							$cat_nav_enabled = ! empty( $cat_nav_opts['enabled'] ) || ! empty( $cat_nav_opts['slide_gallery_images'] );
 							$inc_pending_nav = class_exists( 'WCIPC_Incomplete_Orders' ) ? WCIPC_Incomplete_Orders::get_pending_count() : 0;
 							$gp_nav_active   = class_exists( 'WCIPC_Pixel' ) && ( null !== WCIPC_Pixel::get_active_global_pixel() || null !== WCIPC_Pixel::get_active_global_tiktok_pixel() );
 							$cs_nav_active   = class_exists( 'WCIPC_Custom_Scripts' ) && WCIPC_Custom_Scripts::is_active_with_code();
@@ -3242,6 +3502,21 @@ class WCIPC_Admin {
 										</div>
 									</div>
 								</div>
+
+								<!-- Card 1B: SwiftSlide Product Gallery Media Slider -->
+								<?php
+								$this->render_gallery_slider_settings_card(
+									array(
+										'prefix'          => 'wcipc_sp_',
+										'context'         => 'product',
+										'settings'        => $sp,
+										'title'           => __( 'Slide Product Gallery Images', 'funnelcrafts' ),
+										'description'     => __( 'When ON and the product contains Gallery Images, applies SwiftSlide mobile-view functionality to slide all Gallery Images as global product media sliders.', 'funnelcrafts' ),
+										'preview_title'   => __( 'Product Media Slider Preview', 'funnelcrafts' ),
+										'allow_max_width' => true,
+									)
+								);
+								?>
 
 								<!-- Card 2: Rearrangeable Billing Information Fields + Delivery Charge Labels -->
 								<div class="wcipc-settings-card">
@@ -4352,6 +4627,21 @@ class WCIPC_Admin {
 										</div>
 									</div>
 								</div>
+
+								<!-- Card 1B: SwiftSlide Catalog Product Gallery Media Slider -->
+								<?php
+								$this->render_gallery_slider_settings_card(
+									array(
+										'prefix'          => 'wcipc_cat_',
+										'context'         => 'catalog',
+										'settings'        => $cat,
+										'title'           => __( 'Slide Product Gallery Images', 'funnelcrafts' ),
+										'description'     => __( 'Turn ON to slide product Gallery Images inside Catalog, Shop, Category, and Product Grid cards using SwiftSlide mobile-view functionality.', 'funnelcrafts' ),
+										'preview_title'   => __( 'Catalog Card Media Slider Preview', 'funnelcrafts' ),
+										'allow_max_width' => false,
+									)
+								);
+								?>
 
 								<!-- Card 2: Direct Checkout Button, Title, Price & Live Shop Card Preview -->
 								<div class="wcipc-settings-card">
