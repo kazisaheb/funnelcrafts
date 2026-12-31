@@ -1,5 +1,8 @@
 # FunnelCrafts Changelog
 
+## 1.4.1
+- Fixed Slide Product Gallery Images settings layout & live preview sizing in Product Page Direct Checkout: constrained CSS Grid track widths with minmax(0, ...), bounded the Product preview stage width, isolated SwiftSlide viewport inline-size containment to prevent horizontal flex-track blowout, and fixed SVG ampersand encoding in sample preview slides.
+
 ## 1.4.0
 - Added Slide Product Gallery Images (SwiftSlide Mobile View) in Product Page Direct Checkout: slides all product gallery images when enabled and the product contains gallery images, with global product media slider settings (1-2 images, gap, aspect ratio, speeds, controls, appearance, live preview, and variable product variation image sync).
 - Added Slide Product Gallery Images (SwiftSlide Mobile View) in Catalog & Category Page Customizer: slides product gallery images across Shop, Category, Block, and classic WooCommerce product grids with full global media slider controls and live preview.

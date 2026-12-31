@@ -6,7 +6,7 @@ Tested up to: 6.7
 Requires PHP: 7.4
 WC requires at least: 7.0
 WC tested up to: 9.6
-Stable tag: 1.4.0
+Stable tag: 1.4.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -46,6 +46,9 @@ All-in-one WooCommerce conversion funnel & visual slider studio: one-page instan
 3. Activate **FunnelCrafts** and open **FunnelCrafts** from the WordPress admin sidebar.
 
 == Changelog ==
+
+= 1.4.1 =
+* Fixed Slide Product Gallery Images settings layout & live preview sizing in Product Page Direct Checkout: constrained CSS Grid track widths with minmax(0, ...), bounded the Product preview stage width, isolated SwiftSlide viewport inline-size containment to prevent horizontal flex-track blowout, and fixed SVG ampersand encoding in sample preview slides.
 
 = 1.4.0 =
 * Added Slide Product Gallery Images (SwiftSlide Mobile View) in Product Page Direct Checkout: slides all product gallery images when enabled and the product contains gallery images, with global product media slider settings (1-2 images, gap, aspect ratio, speeds, controls, appearance, live preview, and variable product variation image sync).

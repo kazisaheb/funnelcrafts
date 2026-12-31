@@ -4912,7 +4912,7 @@ jQuery(function ($) {
 					'<rect x="176" y="106" width="48" height="22" rx="6" fill="#f59e0b" fill-opacity="0.88"/>';
 			}
 
-			var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">' +
+			var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400">' +
 				'<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
 				'<stop offset="0%" stop-color="' + bg1 + '"/><stop offset="100%" stop-color="' + bg2 + '"/>' +
 				'</linearGradient></defs>' +
@@ -4929,7 +4929,7 @@ jQuery(function ($) {
 			{ url: buildSampleSlideSvg('#fff7ed', '#fed7aa', 'MAIN IMAGE', 'Product Front View', 'bottle'), alt: 'Product Front View' },
 			{ url: buildSampleSlideSvg('#eef2ff', '#c7d2fe', 'GALLERY #1', 'Side Angle View', 'angle'), alt: 'Side Angle View' },
 			{ url: buildSampleSlideSvg('#ecfdf5', '#a7f3d0', 'GALLERY #2', 'Close-Up Quality Detail', 'detail'), alt: 'Close-Up Quality Detail' },
-			{ url: buildSampleSlideSvg('#fefce8', '#fde68a', 'GALLERY #3', 'Packaging & Box View', 'box'), alt: 'Packaging View' }
+			{ url: buildSampleSlideSvg('#fefce8', '#fde68a', 'GALLERY #3', 'Packaging &amp; Box View', 'box'), alt: 'Packaging View' }
 		];
 
 		function resolveRatioCss(preset, cw, ch) {
