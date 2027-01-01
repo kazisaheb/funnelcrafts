@@ -258,7 +258,10 @@ class WCIPC_Custom_Scripts {
 			if ( ! is_array( $row ) ) {
 				continue;
 			}
-			$val = isset( $row['value'] ) ? sanitize_text_field( trim( str_replace( "\0", '', (string) $row['value'] ) ) ) : '';
+			// Preserve percent-encoded UTF-8 URL slugs (e.g. %e0%a6...) while stripping tags and control characters.
+			$raw_str = trim( str_replace( "\0", '', (string) ( $row['value'] ?? '' ) ) );
+			$raw_str = preg_replace( '/[\x01-\x1F\x7F]+/u', ' ', wp_strip_all_tags( $raw_str ) );
+			$val     = trim( (string) $raw_str );
 			if ( '' === $val ) {
 				continue;
 			}
@@ -437,6 +440,7 @@ class WCIPC_Custom_Scripts {
 		self::$request_context_cache = array(
 			'path'               => $parsed_path_lower,
 			'path_norm'          => $path_norm,
+			'path_with_query'    => self::strtolower_utf8( $uri_suffix ),
 			'url'                => $full_url,
 			'url_no_scheme'      => $url_no_scheme,
 			'url_norm'           => $full_url_norm,
@@ -466,7 +470,9 @@ class WCIPC_Custom_Scripts {
 			$subj_norm  = $has_scheme ? $ctx['url_norm'] : $ctx['url_no_scheme_norm'];
 			$need_norm  = self::normalize_url_for_equality( $needle );
 		} else {
-			$subject   = $ctx['path'];
+			$subject   = ( false !== strpos( $needle, '?' ) && isset( $ctx['path_with_query'] ) )
+				? $ctx['path_with_query']
+				: $ctx['path'];
 			$subj_norm = $ctx['path_norm'];
 			$need_norm = self::normalize_path_for_equality( $needle );
 		}
@@ -690,9 +696,9 @@ class WCIPC_Custom_Scripts {
 			return '';
 		}
 
-		// If the snippet already contains HTML tags, comments, or WordPress shortcodes, output directly without wrapping it in <script>/<style>.
+		// If the snippet already contains any HTML/comment tag or WordPress shortcode, output directly without wrapping it in <script>/<style>.
 		if (
-			preg_match( '/<(?:script|style|link|meta|noscript|iframe|div|span|img|svg|section|header|footer|main|article|aside|nav|h[1-6]|p|ul|ol|li|a|button|table|thead|tbody|tfoot|tr|th|td|figure|figcaption|video|audio|picture|source|details|summary|blockquote|strong|em|b|i|u|small|br|hr|label|input|select|textarea|form|canvas|!--)\b/i', $code ) ||
+			preg_match( '/<\s*(?:!--|[a-zA-Z][a-zA-Z0-9-]*\b[^>]*>)/', $code ) ||
 			self::contains_shortcode( $code )
 		) {
 			return $code;

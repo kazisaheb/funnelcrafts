@@ -39,11 +39,9 @@ class WCIPC_Checkout_Customizer {
 	private static $page_offer_id_cache    = array();
 	private static $printed_style_offers   = array();
 	private static $marked_free_packages   = array();
-	private static $wc_scripts_cache       = null;
-	private static $wc_head_before_printed = false;
-	private static $wc_before_printed      = false;
-	private static $wc_visual_after_printed = false;
-	private static $wc_after_printed       = false;
+	private static $wc_scripts_cache        = null;
+	private static $wc_before_printed       = false;
+	private static $wc_after_printed        = false;
 
 	/**
 	 * @var WCIPC_License
@@ -115,10 +113,9 @@ class WCIPC_Checkout_Customizer {
 		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_checkout_custom_styles' ), 30 );
 		add_filter( 'body_class', array( $this, 'add_checkout_body_class' ) );
 
-		// Standard WooCommerce Checkout Form Conditional Script Injector.
+		// Checkout Form Conditional Script Injector (renders directly Before/After any Checkout Form matching rules).
 		add_action( 'admin_post_wcipc_save_wc_checkout_scripts', array( $this, 'handle_save_checkout_scripts' ) );
 		if ( ! is_admin() && ! wp_doing_ajax() && ! wp_doing_cron() && ! ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
-			add_action( 'wp_head', array( $this, 'print_wc_checkout_head_scripts' ), 99 );
 			add_action( 'woocommerce_before_checkout_form', array( $this, 'render_wc_before_checkout_scripts' ), 5 );
 			add_action( 'woocommerce_after_checkout_form', array( $this, 'render_wc_after_checkout_scripts' ), 20 );
 			add_filter( 'render_block_woocommerce/checkout', array( $this, 'filter_wc_checkout_block_scripts' ), 20, 2 );
@@ -2452,14 +2449,14 @@ class WCIPC_Checkout_Customizer {
 	}
 
 	/**
-	 * Default Standard WooCommerce Checkout Form Script settings.
+	 * Default Checkout Form Conditional Script settings.
 	 */
 	public static function get_checkout_scripts_defaults() {
 		return array(
 			'scripts_enabled'           => true,
 			'scripts_exclude_admins'    => false,
-			'scripts_condition_mode'    => 'all', // 'all' | 'include' | 'exclude'
-			'scripts_condition_match'   => 'all', // 'all' | 'any'
+			'scripts_condition_mode'    => 'all',
+			'scripts_condition_match'   => 'all',
 			'scripts_conditions'        => array(),
 			'before_checkout_code'      => '',
 			'after_checkout_code'       => '',
@@ -2469,31 +2466,31 @@ class WCIPC_Checkout_Customizer {
 	}
 
 	/**
-	 * Retrieve saved Standard WooCommerce Checkout Form Script settings (memoized per request).
+	 * Retrieve saved Checkout Form Conditional Script settings (memoized per request).
+	 * Evaluates only `scripts_conditional_rules` defined in Conditional Page Path / URL Rules — Checkout Form.
 	 */
 	public static function get_checkout_scripts_settings() {
 		if ( null !== self::$wc_scripts_cache ) {
 			return self::$wc_scripts_cache;
 		}
-		$saved  = get_option( self::SCRIPTS_OPTION_KEY, array() );
-		$merged = wp_parse_args( is_array( $saved ) ? $saved : array(), self::get_checkout_scripts_defaults() );
+		$saved = get_option( self::SCRIPTS_OPTION_KEY, array() );
+		$saved = is_array( $saved ) ? $saved : array();
 
-		$merged['scripts_enabled']         = ! empty( $merged['scripts_enabled'] );
-		$merged['scripts_exclude_admins']  = ! empty( $merged['scripts_exclude_admins'] );
-		$merged['scripts_condition_mode']  = in_array( (string) ( $merged['scripts_condition_mode'] ?? 'all' ), array( 'all', 'include', 'exclude' ), true )
-			? (string) $merged['scripts_condition_mode']
-			: 'all';
-		$merged['scripts_condition_match'] = ( 'any' === (string) ( $merged['scripts_condition_match'] ?? 'all' ) ) ? 'any' : 'all';
+		$rules = class_exists( 'WCIPC_Custom_Scripts' )
+			? WCIPC_Custom_Scripts::sanitize_conditional_rules( $saved['scripts_conditional_rules'] ?? array(), WCIPC_Custom_Scripts::MAX_OFFER_CODE_BYTES )
+			: ( is_array( $saved['scripts_conditional_rules'] ?? null ) ? $saved['scripts_conditional_rules'] : array() );
 
-		if ( class_exists( 'WCIPC_Custom_Scripts' ) ) {
-			$merged['scripts_conditions']        = WCIPC_Custom_Scripts::sanitize_url_conditions_array( $merged['scripts_conditions'] ?? array() );
-			$merged['scripts_conditional_rules'] = WCIPC_Custom_Scripts::sanitize_conditional_rules( $merged['scripts_conditional_rules'] ?? array(), WCIPC_Custom_Scripts::MAX_OFFER_CODE_BYTES );
-		} else {
-			$merged['scripts_conditions']        = is_array( $merged['scripts_conditions'] ?? null ) ? $merged['scripts_conditions'] : array();
-			$merged['scripts_conditional_rules'] = is_array( $merged['scripts_conditional_rules'] ?? null ) ? $merged['scripts_conditional_rules'] : array();
-		}
-
-		self::$wc_scripts_cache = $merged;
+		self::$wc_scripts_cache = array(
+			'scripts_enabled'           => true,
+			'scripts_exclude_admins'    => false,
+			'scripts_condition_mode'    => 'all',
+			'scripts_condition_match'   => 'all',
+			'scripts_conditions'        => array(),
+			'before_checkout_code'      => '',
+			'after_checkout_code'       => '',
+			'scripts_conditional_rules' => $rules,
+			'updated_at'                => intval( $saved['updated_at'] ?? 0 ),
+		);
 		return self::$wc_scripts_cache;
 	}
 
@@ -2502,24 +2499,18 @@ class WCIPC_Checkout_Customizer {
 	}
 
 	/**
-	 * Whether Standard WooCommerce Checkout Form Scripts are enabled with non-empty code or active conditional rules.
+	 * Whether Checkout Form Conditional Scripts have at least one enabled rule with Before or After code.
 	 */
 	public static function is_checkout_scripts_active_with_code() {
 		$s = self::get_checkout_scripts_settings();
-		if ( empty( $s['scripts_enabled'] ) ) {
-			return false;
-		}
-		if ( '' !== trim( (string) ( $s['before_checkout_code'] ?? '' ) ) || '' !== trim( (string) ( $s['after_checkout_code'] ?? '' ) ) ) {
-			return true;
-		}
 		return class_exists( 'WCIPC_Custom_Scripts' ) && WCIPC_Custom_Scripts::has_active_conditional_rules_code( $s['scripts_conditional_rules'] ?? array() );
 	}
 
 	/**
-	 * Determine whether Standard WooCommerce Checkout Form Scripts should run on the current frontend page
-	 * (skips Offer Funnels, Single Product Direct Checkout, Catalog Direct Checkout, Order Received, and non-checkout pages).
+	 * Determine whether Checkout Form Conditional Script Rules may execute on the current frontend request.
+	 * Works across Standard WooCommerce Checkout, Offer Funnels, Single Product Direct Checkout, Catalog Checkout, and Checkout Blocks.
 	 */
-	private function is_standard_checkout_script_context( $require_is_checkout = true ) {
+	private function is_checkout_scripts_context( $require_is_checkout = false ) {
 		if ( is_admin() || wp_doing_ajax() || wp_doing_cron() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
 			return false;
 		}
@@ -2529,13 +2520,7 @@ class WCIPC_Checkout_Customizer {
 		if ( function_exists( 'is_order_received_page' ) && is_order_received_page() ) {
 			return false;
 		}
-		if ( ! empty( $GLOBALS['wcipc_selector_data'] ) || self::resolve_active_offer_id() > 0 || self::detect_page_offer_id() > 0 ) {
-			return false;
-		}
-		if ( class_exists( 'WCIPC_Single_Product' ) && WCIPC_Single_Product::is_active_context() ) {
-			return false;
-		}
-		if ( class_exists( 'WCIPC_Catalog' ) && WCIPC_Catalog::is_direct_checkout_page() ) {
+		if ( class_exists( 'WCIPC_Pixel' ) && WCIPC_Pixel::is_custom_thankyou_request() ) {
 			return false;
 		}
 		if ( $require_is_checkout && ! ( function_exists( 'is_checkout' ) && is_checkout() ) ) {
@@ -2545,65 +2530,46 @@ class WCIPC_Checkout_Customizer {
 	}
 
 	/**
-	 * Print non-visual Before Checkout styles/scripts inside `<head>` on standard WooCommerce checkout pages.
-	 */
-	public function print_wc_checkout_head_scripts() {
-		if ( self::$wc_head_before_printed || ! class_exists( 'WCIPC_Custom_Scripts' ) || ! $this->is_standard_checkout_script_context( true ) ) {
-			return;
-		}
-		$settings     = self::get_checkout_scripts_settings();
-		$before_parts = WCIPC_Custom_Scripts::get_section_output_parts( $settings, 'before', 'wcipc-wc-checkout', 'before_checkout_code', 'after_checkout_code', 'wc_checkout' );
-		if ( '' !== $before_parts['head'] ) {
-			self::$wc_head_before_printed = true;
-			echo "\n<!-- FunnelCrafts Checkout Form Header Scripts & Custom CSS -->\n";
-			echo $before_parts['head'] . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html injection.
-			echo "<!-- /FunnelCrafts Checkout Form Header Scripts & Custom CSS -->\n";
-		}
-	}
-
-	/**
-	 * Render visual Before Checkout blocks (plus fallback before scripts) directly before `<form class="checkout">`.
+	 * Render matched Before Checkout Form conditional rule blocks/scripts directly above `<form class="checkout">`.
 	 */
 	public function render_wc_before_checkout_scripts() {
-		if ( self::$wc_before_printed || ! class_exists( 'WCIPC_Custom_Scripts' ) || ! $this->is_standard_checkout_script_context( false ) ) {
+		if ( self::$wc_before_printed || ! class_exists( 'WCIPC_Custom_Scripts' ) || ! $this->is_checkout_scripts_context( false ) ) {
 			return;
 		}
 		$settings     = self::get_checkout_scripts_settings();
 		$before_parts = WCIPC_Custom_Scripts::get_section_output_parts( $settings, 'before', 'wcipc-wc-checkout', 'before_checkout_code', 'after_checkout_code', 'wc_checkout' );
-		$out          = self::$wc_head_before_printed ? $before_parts['visual'] : $before_parts['all'];
 		self::$wc_before_printed = true;
-		if ( '' === $out ) {
+		if ( '' === $before_parts['all'] ) {
 			return;
 		}
-		echo "\n<!-- FunnelCrafts Before Checkout Form Scripts & Custom CSS -->\n";
-		echo '<div class="wcipc-offer-custom-block wcipc-wc-before-checkout">' . $out . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html injection.
-		echo "\n<!-- /FunnelCrafts Before Checkout Form Scripts & Custom CSS -->\n";
+		echo "\n<!-- FunnelCrafts Conditional Before Checkout Form Scripts & Custom CSS -->\n";
+		echo '<div class="wcipc-offer-custom-block wcipc-wc-before-checkout">' . $before_parts['all'] . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html injection.
+		echo "\n<!-- /FunnelCrafts Conditional Before Checkout Form Scripts & Custom CSS -->\n";
 	}
 
 	/**
-	 * Render After Checkout Form blocks & scripts directly after `<form class="checkout">`.
+	 * Render matched After Checkout Form conditional rule blocks/scripts directly below `<form class="checkout">`.
 	 */
 	public function render_wc_after_checkout_scripts() {
-		if ( self::$wc_after_printed || self::$wc_visual_after_printed || ! class_exists( 'WCIPC_Custom_Scripts' ) || ! $this->is_standard_checkout_script_context( false ) ) {
+		if ( self::$wc_after_printed || ! class_exists( 'WCIPC_Custom_Scripts' ) || ! $this->is_checkout_scripts_context( false ) ) {
 			return;
 		}
 		$settings    = self::get_checkout_scripts_settings();
 		$after_parts = WCIPC_Custom_Scripts::get_section_output_parts( $settings, 'after', 'wcipc-wc-checkout', 'before_checkout_code', 'after_checkout_code', 'wc_checkout' );
-		self::$wc_visual_after_printed = true;
-		self::$wc_after_printed        = true;
+		self::$wc_after_printed = true;
 		if ( '' === $after_parts['all'] ) {
 			return;
 		}
-		echo "\n<!-- FunnelCrafts After Checkout Form Scripts & Custom CSS -->\n";
+		echo "\n<!-- FunnelCrafts Conditional After Checkout Form Scripts & Custom CSS -->\n";
 		echo '<div class="wcipc-offer-custom-block wcipc-wc-after-checkout">' . $after_parts['all'] . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html injection.
-		echo "\n<!-- /FunnelCrafts After Checkout Form Scripts & Custom CSS -->\n";
+		echo "\n<!-- /FunnelCrafts Conditional After Checkout Form Scripts & Custom CSS -->\n";
 	}
 
 	/**
-	 * Wrap WooCommerce Block Checkout (`woocommerce/checkout`) when rendering standard Block Checkout.
+	 * Wrap WooCommerce Block Checkout (`woocommerce/checkout`) when rendering Block Checkout.
 	 */
 	public function filter_wc_checkout_block_scripts( $block_content, $block ) {
-		if ( ! class_exists( 'WCIPC_Custom_Scripts' ) || ! $this->is_standard_checkout_script_context( true ) ) {
+		if ( ! class_exists( 'WCIPC_Custom_Scripts' ) || ! $this->is_checkout_scripts_context( false ) ) {
 			return $block_content;
 		}
 		$settings = self::get_checkout_scripts_settings();
@@ -2612,17 +2578,15 @@ class WCIPC_Checkout_Customizer {
 
 		if ( ! self::$wc_before_printed ) {
 			$before_parts            = WCIPC_Custom_Scripts::get_section_output_parts( $settings, 'before', 'wcipc-wc-checkout', 'before_checkout_code', 'after_checkout_code', 'wc_checkout' );
-			$before_out              = self::$wc_head_before_printed ? $before_parts['visual'] : $before_parts['all'];
 			self::$wc_before_printed = true;
-			if ( '' !== $before_out ) {
-				$prefix = '<div class="wcipc-offer-custom-block wcipc-wc-before-checkout">' . $before_out . '</div>';
+			if ( '' !== $before_parts['all'] ) {
+				$prefix = '<div class="wcipc-offer-custom-block wcipc-wc-before-checkout">' . $before_parts['all'] . '</div>';
 			}
 		}
 
-		if ( ! self::$wc_after_printed && ! self::$wc_visual_after_printed ) {
-			$after_parts                   = WCIPC_Custom_Scripts::get_section_output_parts( $settings, 'after', 'wcipc-wc-checkout', 'before_checkout_code', 'after_checkout_code', 'wc_checkout' );
-			self::$wc_visual_after_printed = true;
-			self::$wc_after_printed        = true;
+		if ( ! self::$wc_after_printed ) {
+			$after_parts            = WCIPC_Custom_Scripts::get_section_output_parts( $settings, 'after', 'wcipc-wc-checkout', 'before_checkout_code', 'after_checkout_code', 'wc_checkout' );
+			self::$wc_after_printed = true;
 			if ( '' !== $after_parts['all'] ) {
 				$suffix = '<div class="wcipc-offer-custom-block wcipc-wc-after-checkout">' . $after_parts['all'] . '</div>';
 			}
@@ -2632,26 +2596,35 @@ class WCIPC_Checkout_Customizer {
 	}
 
 	/**
-	 * Print non-visual After Checkout scripts before `</body>` (plus fallback for checkout pages without visual form hooks).
+	 * Fallback: if neither classic checkout hooks nor Checkout Block printed matched Before/After rules on an active checkout page, output before `</body>`.
 	 */
 	public function print_wc_checkout_footer_scripts() {
-		if ( self::$wc_after_printed || ! class_exists( 'WCIPC_Custom_Scripts' ) || ! $this->is_standard_checkout_script_context( true ) ) {
+		if ( ( self::$wc_before_printed && self::$wc_after_printed ) || ! class_exists( 'WCIPC_Custom_Scripts' ) || ! $this->is_checkout_scripts_context( true ) ) {
 			return;
 		}
-		$settings    = self::get_checkout_scripts_settings();
-		$after_parts = WCIPC_Custom_Scripts::get_section_output_parts( $settings, 'after', 'wcipc-wc-checkout', 'before_checkout_code', 'after_checkout_code', 'wc_checkout' );
-		$out         = self::$wc_visual_after_printed ? $after_parts['head'] : $after_parts['all'];
-		if ( '' === $out ) {
-			return;
+		$settings = self::get_checkout_scripts_settings();
+		if ( ! self::$wc_before_printed ) {
+			$before_parts            = WCIPC_Custom_Scripts::get_section_output_parts( $settings, 'before', 'wcipc-wc-checkout', 'before_checkout_code', 'after_checkout_code', 'wc_checkout' );
+			self::$wc_before_printed = true;
+			if ( '' !== $before_parts['all'] ) {
+				echo "\n<!-- FunnelCrafts Conditional Before Checkout Form Scripts (Fallback) -->\n";
+				echo '<div class="wcipc-offer-custom-block wcipc-wc-before-checkout">' . $before_parts['all'] . '</div>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html injection.
+				echo "<!-- /FunnelCrafts Conditional Before Checkout Form Scripts (Fallback) -->\n";
+			}
 		}
-		self::$wc_after_printed = true;
-		echo "\n<!-- FunnelCrafts Checkout Form Footer Scripts & Custom CSS -->\n";
-		echo $out . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html injection.
-		echo "<!-- /FunnelCrafts Checkout Form Footer Scripts & Custom CSS -->\n";
+		if ( ! self::$wc_after_printed ) {
+			$after_parts            = WCIPC_Custom_Scripts::get_section_output_parts( $settings, 'after', 'wcipc-wc-checkout', 'before_checkout_code', 'after_checkout_code', 'wc_checkout' );
+			self::$wc_after_printed = true;
+			if ( '' !== $after_parts['all'] ) {
+				echo "\n<!-- FunnelCrafts Conditional After Checkout Form Scripts (Fallback) -->\n";
+				echo '<div class="wcipc-offer-custom-block wcipc-wc-after-checkout">' . $after_parts['all'] . '</div>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html injection.
+				echo "<!-- /FunnelCrafts Conditional After Checkout Form Scripts (Fallback) -->\n";
+			}
+		}
 	}
 
 	/**
-	 * Save Standard WooCommerce Checkout Form Scripts & Conditional Rules.
+	 * Save Conditional Page Path / URL Rules — Checkout Form.
 	 */
 	public function handle_save_checkout_scripts() {
 		if ( ! class_exists( 'WCIPC_Custom_Scripts' ) || ! WCIPC_Custom_Scripts::current_user_can_edit() ) {
@@ -2666,17 +2639,16 @@ class WCIPC_Checkout_Customizer {
 
 		$posted         = wp_unslash( $_POST );
 		$max_code_bytes = WCIPC_Custom_Scripts::MAX_OFFER_CODE_BYTES;
-		$url_conds      = WCIPC_Custom_Scripts::sanitize_posted_url_conditions( $posted, 'wcipc_wc_cs_' );
 		$rules          = WCIPC_Custom_Scripts::sanitize_conditional_rules( $posted['wcipc_wc_cs_rules'] ?? array(), $max_code_bytes );
 
 		$clean = array(
-			'scripts_enabled'           => ! empty( $posted['wcipc_wc_cs_enabled'] ),
-			'scripts_exclude_admins'    => ! empty( $posted['wcipc_wc_cs_exclude_admins'] ),
-			'scripts_condition_mode'    => $url_conds['scripts_condition_mode'],
-			'scripts_condition_match'   => $url_conds['scripts_condition_match'],
-			'scripts_conditions'        => $url_conds['scripts_conditions'],
-			'before_checkout_code'      => isset( $posted['wcipc_wc_cs_before_code'] ) ? WCIPC_Custom_Scripts::clean_raw_code( $posted['wcipc_wc_cs_before_code'], $max_code_bytes ) : '',
-			'after_checkout_code'       => isset( $posted['wcipc_wc_cs_after_code'] ) ? WCIPC_Custom_Scripts::clean_raw_code( $posted['wcipc_wc_cs_after_code'], $max_code_bytes ) : '',
+			'scripts_enabled'           => true,
+			'scripts_exclude_admins'    => false,
+			'scripts_condition_mode'    => 'all',
+			'scripts_condition_match'   => 'all',
+			'scripts_conditions'        => array(),
+			'before_checkout_code'      => '',
+			'after_checkout_code'       => '',
 			'scripts_conditional_rules' => $rules,
 			'updated_at'                => time(),
 		);

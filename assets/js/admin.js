@@ -20,7 +20,7 @@ jQuery(function ($) {
 	var activeModalCallbacks = { onConfirm: null, onExtra: null };
 	var csEditors = {};
 	var initDynamicIdeWindow = null;
-	var TRACKED_FORMS_SELECTOR = '#wcipc-offer-form, #wcipc-sp-settings-form, #wcipc-catalog-form, #wcipc-inc-settings-form, #wcipc-global-pixel-form, #wcipc-custom-scripts-form, #wcipc-protection-form';
+	var TRACKED_FORMS_SELECTOR = '#wcipc-offer-form, #wcipc-sp-settings-form, #wcipc-catalog-form, #wcipc-inc-settings-form, #wcipc-global-pixel-form, #wcipc-checkout-scripts-form, #wcipc-custom-scripts-form, #wcipc-protection-form';
 
 	setTimeout(function () {
 		dirtyReady = true;
@@ -455,7 +455,7 @@ jQuery(function ($) {
 
 		$('.wcipc-studio .wcipc-settings-card').each(function () {
 			var $card = $(this);
-			if ($card.hasClass('wcipc-collapsible-card') || $card.closest('.wcipc-modal').length || $card.is('#wcipc-inc-settings-drawer, #wcipc-inc-studio-card')) {
+			if ($card.hasClass('wcipc-collapsible-card') || $card.hasClass('wcipc-no-auto-collapse') || $card.closest('.wcipc-modal').length || $card.is('#wcipc-inc-settings-drawer, #wcipc-inc-studio-card')) {
 				return;
 			}
 			var $head = $card.children('.wcipc-settings-card-head').first();
@@ -4637,6 +4637,7 @@ jQuery(function ($) {
 				var savedOk = !!(res && res.ok && (
 					finalUrl.indexOf('offer_saved=') !== -1 ||
 					finalUrl.indexOf('scripts_updated=') !== -1 ||
+					finalUrl.indexOf('checkout_scripts_updated=') !== -1 ||
 					finalUrl.indexOf('sp_updated=') !== -1 ||
 					finalUrl.indexOf('cat_updated=') !== -1 ||
 					finalUrl.indexOf('settings-updated=true') !== -1

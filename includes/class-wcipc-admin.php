@@ -1246,15 +1246,17 @@ class WCIPC_Admin {
 	 * @param array $args Section options (`card_id`, `title`, `description`, `rules`, `can_edit`, `rules_name`, `id_prefix`, `empty_text`, etc.).
 	 */
 	private function render_checkout_conditional_rules_section( array $args ) {
-		$rules      = isset( $args['rules'] ) && is_array( $args['rules'] ) ? $args['rules'] : array();
-		$can_edit   = array_key_exists( 'can_edit', $args ) ? ! empty( $args['can_edit'] ) : true;
-		$card_id    = sanitize_html_class( (string) ( $args['card_id'] ?? 'wcipc_cond_rules_card' ) );
-		$title      = (string) ( $args['title'] ?? __( 'Conditional Page Path / URL Script Rules', 'funnelcrafts' ) );
-		$desc       = (string) ( $args['description'] ?? __( 'Create targeted rules to inject custom Before & After Checkout scripts/CSS only when the page path or full URL matches conditions like Contains, Equals, Starts With, Ends With, or Wildcard (*).', 'funnelcrafts' ) );
-		$empty_text = (string) ( $args['empty_text'] ?? __( 'No conditional Page Path / URL script rules added yet. Click "+ Add Conditional Script Rule" above to target specific URLs or page paths.', 'funnelcrafts' ) );
-		$btn_label  = (string) ( $args['btn_label'] ?? __( 'Add Conditional Script Rule', 'funnelcrafts' ) );
+		$rules       = isset( $args['rules'] ) && is_array( $args['rules'] ) ? $args['rules'] : array();
+		$can_edit    = array_key_exists( 'can_edit', $args ) ? ! empty( $args['can_edit'] ) : true;
+		$card_id     = sanitize_html_class( (string) ( $args['card_id'] ?? 'wcipc_cond_rules_card' ) );
+		$title       = (string) ( $args['title'] ?? __( 'Conditional Page Path / URL Script Rules', 'funnelcrafts' ) );
+		$desc        = (string) ( $args['description'] ?? __( 'Create targeted rules to inject custom Before & After Checkout scripts/CSS only when the page path or full URL matches conditions like Contains, Equals, Starts With, Ends With, or Wildcard (*).', 'funnelcrafts' ) );
+		$empty_text  = (string) ( $args['empty_text'] ?? __( 'No conditional Page Path / URL script rules added yet. Click "+ Add Conditional Script Rule" above to target specific URLs or page paths.', 'funnelcrafts' ) );
+		$btn_label   = (string) ( $args['btn_label'] ?? __( 'Add Conditional Script Rule', 'funnelcrafts' ) );
+		$always_open = ! empty( $args['always_open'] );
+		$card_cls    = 'wcipc-settings-card wcipc-cond-rules-card' . ( $always_open ? ' wcipc-no-auto-collapse' : '' );
 		?>
-		<div class="wcipc-settings-card wcipc-cond-rules-card" id="<?php echo esc_attr( $card_id ); ?>">
+		<div class="<?php echo esc_attr( $card_cls ); ?>" id="<?php echo esc_attr( $card_id ); ?>">
 			<div class="wcipc-settings-card-head">
 				<div>
 					<h3><?php echo esc_html( $title ); ?></h3>
@@ -4948,23 +4950,14 @@ class WCIPC_Admin {
 							</div>
 						<?php endif; ?>
 
-						<div class="wcipc-banner wcipc-banner--info" style="margin-bottom:16px;">
-							<div class="wcipc-banner-left">
-								<span>
-									<strong><?php esc_html_e( 'All Checkout Forms Covered:', 'funnelcrafts' ); ?></strong>
-									<?php esc_html_e( 'This page controls scripts for your Standard WooCommerce Checkout form (/checkout/, [woocommerce_checkout], and Checkout Block). Offer Funnels (Tab 8), Product Checkout, and Catalog & Shop each have their own Conditional Page Path / URL script rules inside their settings too.', 'funnelcrafts' ); ?>
-								</span>
-							</div>
-						</div>
-
 						<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" id="wcipc-checkout-scripts-form">
 							<input type="hidden" name="action" value="wcipc_save_wc_checkout_scripts">
 							<?php wp_nonce_field( 'wcipc_save_wc_checkout_scripts_nonce' ); ?>
 
 							<div class="wcipc-list-header">
 								<div>
-									<h1 class="wcipc-page-heading"><?php esc_html_e( 'Checkout Form Scripts & Conditional Rules', 'funnelcrafts' ); ?></h1>
-									<p class="wcipc-page-sub"><?php esc_html_e( 'Inject custom scripts, HTML blocks, shortcodes, and CSS before or after the Standard WooCommerce Checkout form — either across all checkout visits or conditionally by Page Path / Full URL.', 'funnelcrafts' ); ?></p>
+									<h1 class="wcipc-page-heading"><?php esc_html_e( 'Conditional Page Path / URL Rules — Checkout Form', 'funnelcrafts' ); ?></h1>
+									<p class="wcipc-page-sub"><?php esc_html_e( 'Inject targeted Before & After Checkout scripts, HTML blocks, shortcodes, and CSS onto any matching WooCommerce or Direct Checkout page based on Page Path or Full URL conditions.', 'funnelcrafts' ); ?></p>
 								</div>
 								<?php if ( $can_edit_wcs ) : ?>
 									<button type="submit" class="wcipc-btn wcipc-btn--primary wcipc-btn--lg">
@@ -4975,119 +4968,25 @@ class WCIPC_Admin {
 							</div>
 
 							<div class="wcipc-stack">
-								<!-- Card 1: Checkout Form Script Controls & URL Filter -->
-								<div class="wcipc-settings-card">
-									<div class="wcipc-settings-card-head">
-										<div>
-											<h3><?php esc_html_e( 'Checkout Form Script Controls & URL Filter', 'funnelcrafts' ); ?></h3>
-											<p><?php esc_html_e( 'Runs cleanly on WooCommerce Checkout pages & forms (supports Classic Checkout shortcode and Checkout Block). Offer Funnels, Single Product Checkout, and Catalog Direct Checkout manage their own scripts independently.', 'funnelcrafts' ); ?></p>
-										</div>
-									</div>
-									<div class="wcipc-settings-card-body">
-										<div class="wcipc-toggles-grid" style="margin-bottom:16px;">
-											<label class="wcipc-toggle-tile">
-												<span>
-													<span class="wcipc-toggle-title"><?php esc_html_e( 'Enable Standard Checkout Form Scripts', 'funnelcrafts' ); ?></span>
-													<span class="wcipc-toggle-sub"><?php esc_html_e( 'Turn OFF to pause all WooCommerce Checkout Form snippets & conditional rules temporarily.', 'funnelcrafts' ); ?></span>
-												</span>
-												<span class="wcipc-switch">
-													<input type="checkbox" name="wcipc_wc_cs_enabled" value="1" <?php checked( ! empty( $wcs['scripts_enabled'] ) ); ?> <?php disabled( ! $can_edit_wcs ); ?>>
-													<span class="wcipc-switch-slider"></span>
-												</span>
-											</label>
-
-											<label class="wcipc-toggle-tile">
-												<span>
-													<span class="wcipc-toggle-title"><?php esc_html_e( 'Skip for Logged-in Administrators', 'funnelcrafts' ); ?></span>
-													<span class="wcipc-toggle-sub"><?php esc_html_e( 'OFF by default so you can verify your scripts immediately on /checkout/.', 'funnelcrafts' ); ?></span>
-												</span>
-												<span class="wcipc-switch">
-													<input type="checkbox" name="wcipc_wc_cs_exclude_admins" value="1" <?php checked( ! empty( $wcs['scripts_exclude_admins'] ) ); ?> <?php disabled( ! $can_edit_wcs ); ?>>
-													<span class="wcipc-switch-slider"></span>
-												</span>
-											</label>
-										</div>
-
-										<?php
-										$this->render_url_condition_builder(
-											array(
-												'show_mode'  => true,
-												'title'      => __( 'Primary Checkout Scripts — Page Path / URL Filter', 'funnelcrafts' ),
-												'mode_name'  => 'wcipc_wc_cs_condition_mode',
-												'match_name' => 'wcipc_wc_cs_condition_match',
-												'rows_name'  => 'wcipc_wc_cs_conditions',
-												'mode'       => (string) ( $wcs['scripts_condition_mode'] ?? 'all' ),
-												'match'      => (string) ( $wcs['scripts_condition_match'] ?? 'all' ),
-												'conditions' => is_array( $wcs['scripts_conditions'] ?? null ) ? $wcs['scripts_conditions'] : array(),
-												'can_edit'   => $can_edit_wcs,
-												'all_label'  => __( 'All WooCommerce Checkout Form Visits (Default)', 'funnelcrafts' ),
-											)
-										);
-										?>
-									</div>
-								</div>
-
-								<!-- Card 2: Before Checkout Form -->
 								<?php
-								$this->render_collapsible_script_card(
-									array(
-										'id'          => 'wcipc_wc_cs_before_code',
-										'name'        => 'wcipc_wc_cs_before_code',
-										'value'       => (string) ( $wcs['before_checkout_code'] ?? '' ),
-										'title'       => __( 'Before Checkout Form — Scripts & Custom CSS', 'funnelcrafts' ),
-										'hook_badge'  => __( '<head> / Before Form', 'funnelcrafts' ),
-										'description' => __( 'Pure <style>, <meta>, <link>, or <script> tags inject cleanly inside <head>. Visual HTML blocks (<section>, <div>) and WordPress [shortcodes] render directly above the WooCommerce Checkout form.', 'funnelcrafts' ),
-										'filename'    => 'checkout-before-form.html',
-										'hook_pill'   => __( 'Before Form', 'funnelcrafts' ),
-										'status_hook' => 'woocommerce_before_checkout_form',
-										'lang_label'  => 'HTML / Shortcode / CSS / JS',
-										'max_kb'      => 200,
-										'snippets'    => array( 'style', 'script', 'section', 'meta' ),
-										'placeholder' => "<!-- Example: Trust Banner, Slider Shortcode or Scripts before Checkout Form -->\n<style>\n  /* Checkout form custom styles */\n</style>\n<script>\n  // Runs on WooCommerce checkout page\n</script>",
-										'tip'         => __( 'Tip: Wrap styles in <style>...</style> and scripts in <script>...</script> when mixing tags with HTML or [shortcodes]. Bare CSS or JS is auto-wrapped cleanly.', 'funnelcrafts' ),
-										'can_edit'    => $can_edit_wcs,
-									)
-								);
-
-								// Card 3: After Checkout Form
-								$this->render_collapsible_script_card(
-									array(
-										'id'          => 'wcipc_wc_cs_after_code',
-										'name'        => 'wcipc_wc_cs_after_code',
-										'value'       => (string) ( $wcs['after_checkout_code'] ?? '' ),
-										'title'       => __( 'After Checkout Form — Scripts & Custom CSS', 'funnelcrafts' ),
-										'hook_badge'  => __( 'After Form / </body>', 'funnelcrafts' ),
-										'description' => __( 'Scripts inject cleanly before closing </body> on checkout pages, or render visual HTML blocks & WordPress [shortcodes] directly below the WooCommerce Checkout form.', 'funnelcrafts' ),
-										'filename'    => 'checkout-after-form.html',
-										'hook_pill'   => __( 'After Form', 'funnelcrafts' ),
-										'status_hook' => 'woocommerce_after_checkout_form',
-										'lang_label'  => 'HTML / Shortcode / CSS / JS',
-										'max_kb'      => 200,
-										'snippets'    => array( 'script', 'style', 'section', 'noscript' ),
-										'placeholder' => "<!-- Example: Post-form Scripts, Trust Badges or FAQ Block -->\n<script>\n  document.addEventListener('DOMContentLoaded', function() {\n    // Checkout form DOM script\n  });\n</script>",
-										'tip'         => __( 'Tip: Supports Classic Checkout ([woocommerce_checkout]) and WooCommerce Block Checkout.', 'funnelcrafts' ),
-										'can_edit'    => $can_edit_wcs,
-									)
-								);
-
-								// Card 4: Conditional Page Path / URL Rules — Checkout Form
 								$this->render_checkout_conditional_rules_section(
 									array(
 										'card_id'            => 'wcipc_wc_cs_cond_rules_card',
+										'always_open'        => true,
 										'title'              => __( 'Conditional Page Path / URL Rules — Checkout Form', 'funnelcrafts' ),
-										'description'        => __( 'Add targeted rules to inject scripts/CSS into the WooCommerce Checkout form only when Page Path or Full URL matches conditions like Contains, Equals, Starts With, Ends With, or Wildcard (*).', 'funnelcrafts' ),
-										'empty_text'         => __( 'No conditional checkout script rules added yet. Click "+ Add Conditional Script Rule" above to target specific checkout paths or URL query parameters.', 'funnelcrafts' ),
+										'description'        => __( 'Add targeted rules to inject Before Checkout and After Checkout HTML, shortcodes, CSS, and scripts whenever the Page Path or Full URL matches conditions like Contains, Equals, Starts With, Ends With, or Wildcard (*).', 'funnelcrafts' ),
+										'empty_text'         => __( 'No conditional checkout script rules added yet. Click "+ Add Conditional Script Rule" above to target specific checkout pages, product slugs, or URL parameters.', 'funnelcrafts' ),
 										'rules'              => isset( $wcs['scripts_conditional_rules'] ) && is_array( $wcs['scripts_conditional_rules'] ) ? $wcs['scripts_conditional_rules'] : array(),
 										'rules_name'         => 'wcipc_wc_cs_rules',
 										'id_prefix'          => 'wcipc_wc_cond_rule',
 										'can_edit'           => $can_edit_wcs,
 										'max_kb'             => 200,
 										'before_heading'     => __( '2. Before Checkout Form — Header / Top Scripts & CSS', 'funnelcrafts' ),
-										'before_hook_pill'   => '<head> / Before Form',
+										'before_hook_pill'   => __( 'Before Form', 'funnelcrafts' ),
 										'before_status_hook' => 'woocommerce_before_checkout_form',
-										'before_snippets'    => array( 'style', 'script', 'section', 'meta' ),
+										'before_snippets'    => array( 'style', 'script', 'section' ),
 										'after_heading'      => __( '3. After Checkout Form — Footer / Bottom Scripts & CSS', 'funnelcrafts' ),
-										'after_hook_pill'    => 'After Form / </body>',
+										'after_hook_pill'    => __( 'After Form', 'funnelcrafts' ),
 										'after_status_hook'  => 'woocommerce_after_checkout_form',
 										'after_snippets'     => array( 'script', 'style', 'section', 'noscript' ),
 									)
