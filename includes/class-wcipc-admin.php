@@ -199,11 +199,11 @@ class WCIPC_Admin {
 		wp_enqueue_script( 'wp-color-picker' );
 		wp_enqueue_script( 'wc-enhanced-select' );
 
-		// Enqueue built-in WordPress CodeMirror syntax highlighter on Header & Footer Scripts and the Offer Funnel Editor.
+		// Enqueue built-in WordPress CodeMirror syntax highlighter on Header & Footer Scripts, Product Checkout, Catalog Customizer, and Offer Funnel Editor.
 		$code_editor_settings = false;
 		$cur_view             = isset( $_GET['view'] ) ? sanitize_key( wp_unslash( $_GET['view'] ) ) : '';
 		$is_offer_editor_req  = ( '' === $cur_view && ( isset( $_GET['edit_offer'] ) || isset( $_GET['new_offer'] ) ) );
-		if ( ( 'custom_scripts' === $cur_view || $is_offer_editor_req ) && function_exists( 'wp_enqueue_code_editor' ) ) {
+		if ( ( in_array( $cur_view, array( 'custom_scripts', 'product_checkout', 'catalog' ), true ) || $is_offer_editor_req ) && function_exists( 'wp_enqueue_code_editor' ) ) {
 			$code_editor_settings = wp_enqueue_code_editor(
 				array(
 					'type'       => 'text/html',
@@ -3990,6 +3990,95 @@ class WCIPC_Admin {
 										</div>
 									</div>
 								</div>
+
+								<?php $can_edit_sp_cs = class_exists( 'WCIPC_Custom_Scripts' ) && WCIPC_Custom_Scripts::current_user_can_edit(); ?>
+								<?php if ( ! $can_edit_sp_cs ) : ?>
+									<div class="wcipc-banner wcipc-banner--warn">
+										<div class="wcipc-banner-left">
+											<span>
+												<strong><?php esc_html_e( 'Read-Only Script Mode:', 'funnelcrafts' ); ?></strong>
+												<?php esc_html_e( 'For WordPress security, only site Administrators with unfiltered_html capability can edit or save custom HTML/CSS/JS code.', 'funnelcrafts' ); ?>
+											</span>
+										</div>
+									</div>
+								<?php endif; ?>
+
+								<!-- Card 6: Product Page Header, Footer & Before/After Script Controls -->
+								<div class="wcipc-settings-card">
+									<div class="wcipc-settings-card-head">
+										<div>
+											<h3><?php esc_html_e( 'Custom Header, Footer & Before/After Checkout Scripts', 'funnelcrafts' ); ?></h3>
+											<p><?php esc_html_e( 'Inject custom CSS, landing sections, tracking snippets, or scripts strictly on WooCommerce Single Product pages.', 'funnelcrafts' ); ?></p>
+										</div>
+									</div>
+									<div class="wcipc-settings-card-body">
+										<div class="wcipc-toggles-grid">
+											<label class="wcipc-toggle-tile">
+												<span>
+													<span class="wcipc-toggle-title"><?php esc_html_e( 'Enable Single Product Scripts & Custom CSS', 'funnelcrafts' ); ?></span>
+													<span class="wcipc-toggle-sub"><?php esc_html_e( 'Turn OFF to pause single product scripts/CSS temporarily without deleting your snippets.', 'funnelcrafts' ); ?></span>
+												</span>
+												<span class="wcipc-switch">
+													<input type="checkbox" id="wcipc_sp_scripts_enabled" name="wcipc_sp_scripts_enabled" value="1" <?php checked( ! empty( $sp['scripts_enabled'] ) ); ?> <?php disabled( ! $can_edit_sp_cs ); ?>>
+													<span class="wcipc-switch-slider"></span>
+												</span>
+											</label>
+
+											<label class="wcipc-toggle-tile">
+												<span>
+													<span class="wcipc-toggle-title"><?php esc_html_e( 'Skip Custom Code for Logged-in Administrators', 'funnelcrafts' ); ?></span>
+													<span class="wcipc-toggle-sub"><?php esc_html_e( 'OFF by default so you can preview your custom product scripts & CSS immediately.', 'funnelcrafts' ); ?></span>
+												</span>
+												<span class="wcipc-switch">
+													<input type="checkbox" id="wcipc_sp_scripts_exclude_admins" name="wcipc_sp_scripts_exclude_admins" value="1" <?php checked( ! empty( $sp['scripts_exclude_admins'] ) ); ?> <?php disabled( ! $can_edit_sp_cs ); ?>>
+													<span class="wcipc-switch-slider"></span>
+												</span>
+											</label>
+										</div>
+									</div>
+								</div>
+
+								<?php
+								$this->render_collapsible_script_card(
+									array(
+										'id'          => 'wcipc_sp_before_checkout_code',
+										'name'        => 'wcipc_sp_before_checkout_code',
+										'value'       => (string) ( $sp['before_checkout_code'] ?? '' ),
+										'title'       => __( 'Header & Before Checkout — Scripts & Custom CSS', 'funnelcrafts' ),
+										'hook_badge'  => __( '<head> & Top of Checkout', 'funnelcrafts' ),
+										'description' => __( 'Pure <style>, <meta>, <link>, or <script> tags inject cleanly inside <head>. Visual HTML blocks (<section>, <div>) and WordPress [shortcodes] render directly above the product Direct Checkout form.', 'funnelcrafts' ),
+										'filename'    => 'sp-before-checkout.html',
+										'hook_pill'   => '<head> / Top of Form',
+										'status_hook' => 'wp_head / before_checkout',
+										'lang_label'  => 'HTML / Shortcode / CSS / JS',
+										'max_kb'      => 200,
+										'snippets'    => array( 'style', 'script', 'section', 'meta' ),
+										'placeholder' => "<!-- Example: Product Page Header Scripts / Custom CSS, Slider Shortcode or Top-of-Form Banner -->\n<style>\n  /* Styles for single product direct checkout pages */\n</style>\n<script>\n  // Your single product header script here\n</script>",
+										'tip'         => __( 'Tip: Wrap styles in <style>...</style> and scripts in <script>...</script> when mixing tags with HTML or [shortcodes]. Bare CSS, JS, or standalone [shortcodes] are detected safely.', 'funnelcrafts' ),
+										'can_edit'    => $can_edit_sp_cs,
+									)
+								);
+
+								$this->render_collapsible_script_card(
+									array(
+										'id'          => 'wcipc_sp_after_checkout_code',
+										'name'        => 'wcipc_sp_after_checkout_code',
+										'value'       => (string) ( $sp['after_checkout_code'] ?? '' ),
+										'title'       => __( 'Footer & After Checkout — Scripts & Custom CSS', 'funnelcrafts' ),
+										'hook_badge'  => __( '</body> & Bottom of Checkout', 'funnelcrafts' ),
+										'description' => __( 'Scripts inject cleanly before </body> on single product pages, or render directly at the bottom of the product Direct Checkout form when paired with WordPress [shortcodes] or reviews/trust HTML.', 'funnelcrafts' ),
+										'filename'    => 'sp-after-checkout.html',
+										'hook_pill'   => '</body> / Bottom of Form',
+										'status_hook' => 'wp_footer / after_checkout',
+										'lang_label'  => 'HTML / Shortcode / CSS / JS',
+										'max_kb'      => 200,
+										'snippets'    => array( 'script', 'style', 'section', 'noscript' ),
+										'placeholder' => "<!-- Example: Product Page Footer Scripts or Bottom-of-Form Trust/FAQ Block -->\n<script>\n  document.addEventListener('DOMContentLoaded', function() {\n    // Runs on single product pages\n  });\n</script>",
+										'tip'         => __( 'Tip: Bare JS without <script> tags or bare CSS without <style> tags is auto-wrapped safely for single product pages only.', 'funnelcrafts' ),
+										'can_edit'    => $can_edit_sp_cs,
+									)
+								);
+								?>
 							</div>
 
 							<div class="wcipc-bottom-bar">
@@ -4938,6 +5027,95 @@ class WCIPC_Admin {
 										</div>
 									</div>
 								</div>
+
+								<?php $can_edit_cat_cs = class_exists( 'WCIPC_Custom_Scripts' ) && WCIPC_Custom_Scripts::current_user_can_edit(); ?>
+								<?php if ( ! $can_edit_cat_cs ) : ?>
+									<div class="wcipc-banner wcipc-banner--warn">
+										<div class="wcipc-banner-left">
+											<span>
+												<strong><?php esc_html_e( 'Read-Only Script Mode:', 'funnelcrafts' ); ?></strong>
+												<?php esc_html_e( 'For WordPress security, only site Administrators with unfiltered_html capability can edit or save custom HTML/CSS/JS code.', 'funnelcrafts' ); ?>
+											</span>
+										</div>
+									</div>
+								<?php endif; ?>
+
+								<!-- Card 3: Catalog & Category Header / Footer Script Controls -->
+								<div class="wcipc-settings-card">
+									<div class="wcipc-settings-card-head">
+										<div>
+											<h3><?php esc_html_e( 'Catalog & Category Header / Footer Scripts / CSS', 'funnelcrafts' ); ?></h3>
+											<p><?php esc_html_e( 'Inject custom CSS, promotional banners, tracking snippets, or scripts strictly on Shop, Category & Tag archive pages and Catalog Direct Checkout.', 'funnelcrafts' ); ?></p>
+										</div>
+									</div>
+									<div class="wcipc-settings-card-body">
+										<div class="wcipc-toggles-grid">
+											<label class="wcipc-toggle-tile">
+												<span>
+													<span class="wcipc-toggle-title"><?php esc_html_e( 'Enable Catalog & Category Scripts / Custom CSS', 'funnelcrafts' ); ?></span>
+													<span class="wcipc-toggle-sub"><?php esc_html_e( 'Turn OFF to pause Shop & Category scripts/CSS temporarily without deleting your snippets.', 'funnelcrafts' ); ?></span>
+												</span>
+												<span class="wcipc-switch">
+													<input type="checkbox" id="wcipc_cat_scripts_enabled" name="wcipc_cat_scripts_enabled" value="1" <?php checked( ! empty( $cat['scripts_enabled'] ) ); ?> <?php disabled( ! $can_edit_cat_cs ); ?>>
+													<span class="wcipc-switch-slider"></span>
+												</span>
+											</label>
+
+											<label class="wcipc-toggle-tile">
+												<span>
+													<span class="wcipc-toggle-title"><?php esc_html_e( 'Skip Custom Code for Logged-in Administrators', 'funnelcrafts' ); ?></span>
+													<span class="wcipc-toggle-sub"><?php esc_html_e( 'OFF by default so you can verify your catalog CSS, banners & scripts immediately.', 'funnelcrafts' ); ?></span>
+												</span>
+												<span class="wcipc-switch">
+													<input type="checkbox" id="wcipc_cat_scripts_exclude_admins" name="wcipc_cat_scripts_exclude_admins" value="1" <?php checked( ! empty( $cat['scripts_exclude_admins'] ) ); ?> <?php disabled( ! $can_edit_cat_cs ); ?>>
+													<span class="wcipc-switch-slider"></span>
+												</span>
+											</label>
+										</div>
+									</div>
+								</div>
+
+								<?php
+								$this->render_collapsible_script_card(
+									array(
+										'id'          => 'wcipc_cat_header_code',
+										'name'        => 'wcipc_cat_header_code',
+										'value'       => (string) ( $cat['header_code'] ?? '' ),
+										'title'       => __( 'Catalog Header Scripts & Custom CSS', 'funnelcrafts' ),
+										'hook_badge'  => __( '<head> · Before Catalog', 'funnelcrafts' ),
+										'description' => __( 'Pure <style>, <meta>, <link>, or <script> tags inject cleanly inside <head>. Visual HTML blocks (<section>, <div>) and WordPress [shortcodes] render above the product grid or Catalog Direct Checkout box.', 'funnelcrafts' ),
+										'filename'    => 'catalog-header-scripts.html',
+										'hook_pill'   => '<head> / Before Catalog',
+										'status_hook' => 'wp_head / before_catalog',
+										'lang_label'  => 'HTML / Shortcode / CSS / JS',
+										'max_kb'      => 200,
+										'snippets'    => array( 'style', 'script', 'section', 'meta' ),
+										'placeholder' => "<!-- Example: Shop / Category Page Header Script, Slider Shortcode or Custom Grid CSS -->\n<style>\n  /* Styles for Shop, Category & Catalog Direct Checkout */\n</style>\n<script>\n  // Your catalog header script here\n</script>",
+										'tip'         => __( 'Tip: Wrap styles in <style>...</style> and scripts in <script>...</script> when mixing tags with HTML or [shortcodes]. Bare CSS, JS, or standalone [shortcodes] are handled safely.', 'funnelcrafts' ),
+										'can_edit'    => $can_edit_cat_cs,
+									)
+								);
+
+								$this->render_collapsible_script_card(
+									array(
+										'id'          => 'wcipc_cat_footer_code',
+										'name'        => 'wcipc_cat_footer_code',
+										'value'       => (string) ( $cat['footer_code'] ?? '' ),
+										'title'       => __( 'Catalog Footer Scripts & Custom CSS', 'funnelcrafts' ),
+										'hook_badge'  => __( '</body> · After Catalog', 'funnelcrafts' ),
+										'description' => __( 'Scripts inject cleanly before closing </body> on Shop/Category & Catalog Direct Checkout pages, or after the catalog grid/checkout box when paired with WordPress [shortcodes] or visual HTML.', 'funnelcrafts' ),
+										'filename'    => 'catalog-footer-scripts.html',
+										'hook_pill'   => '</body> / After Catalog',
+										'status_hook' => 'wp_footer / after_catalog',
+										'lang_label'  => 'HTML / Shortcode / CSS / JS',
+										'max_kb'      => 200,
+										'snippets'    => array( 'script', 'style', 'section', 'noscript' ),
+										'placeholder' => "<!-- Example: Shop / Category Footer Script or Bottom Promo Banner -->\n<script>\n  document.addEventListener('DOMContentLoaded', function() {\n    // Runs on Shop, Category & Tag pages\n  });\n</script>",
+										'tip'         => __( 'Tip: Bare JS without <script> tags or bare CSS without <style> tags is auto-wrapped cleanly for catalog & category pages only.', 'funnelcrafts' ),
+										'can_edit'    => $can_edit_cat_cs,
+									)
+								);
+								?>
 							</div>
 
 							<div class="wcipc-bottom-bar">

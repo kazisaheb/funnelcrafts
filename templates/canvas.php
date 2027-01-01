@@ -94,6 +94,9 @@ if ( function_exists( 'wp_body_open' ) ) {
 				?>
 				<div class="woocommerce wcipc-cat-canvas-container">
 					<?php
+					if ( class_exists( 'WCIPC_Catalog' ) ) {
+						WCIPC_Catalog::maybe_render_visual_header_html();
+					}
 					if ( function_exists( 'woocommerce_output_all_notices' ) ) {
 						woocommerce_output_all_notices();
 					}
@@ -111,6 +114,9 @@ if ( function_exists( 'wp_body_open' ) ) {
 						do_action( 'woocommerce_after_shop_loop' );
 					} else {
 						do_action( 'woocommerce_no_products_found' );
+					}
+					if ( class_exists( 'WCIPC_Catalog' ) ) {
+						WCIPC_Catalog::maybe_render_visual_footer_html();
 					}
 					?>
 				</div>

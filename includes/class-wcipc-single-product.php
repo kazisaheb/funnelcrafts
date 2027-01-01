@@ -15,9 +15,11 @@ class WCIPC_Single_Product {
 	private static $checking_context   = false;
 	private static $current_product_id = 0;
 	private static $current_var_id     = 0;
-	private static $current_qty        = 1;
-	private static $is_catalog_direct  = false;
-	private static $rendered_on_page   = false;
+	private static $current_qty         = 1;
+	private static $is_catalog_direct   = false;
+	private static $rendered_on_page    = false;
+	private static $head_before_printed = false;
+	private static $after_printed       = false;
 
 	/**
 	 * @var WCIPC_License
@@ -55,10 +57,11 @@ class WCIPC_Single_Product {
 		// Safeguard cart sync right before order creation if customer changed qty/variation and clicked submit immediately.
 		add_action( 'woocommerce_before_checkout_process', array( $this, 'sync_cart_before_checkout_process' ), 1 );
 
-		// Body classes & scoped inline CSS for Single Product Direct Checkout.
+		// Body classes, scoped inline CSS & custom head/footer scripts for Single Product Direct Checkout.
 		add_filter( 'body_class', array( $this, 'add_body_classes' ), 20 );
 		add_action( 'wp', array( $this, 'ensure_gallery_zoom_theme_support' ), 5 );
 		add_action( 'wp_head', array( $this, 'print_hide_add_to_cart_css' ), 999 );
+		add_action( 'wp_footer', array( $this, 'print_footer_scripts' ), 99 );
 		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_assets' ), 35 );
 
 		// SwiftSlide Product Gallery Media Slider (when Slide Product Gallery Images is ON & product has Gallery Images).
@@ -200,6 +203,11 @@ class WCIPC_Single_Product {
 			'show_product_bar'        => true,
 			'show_qty_control'        => true,
 			'simplify_order_review'   => true,
+			// Optional Before & After Scripts / Custom CSS for Product Pages.
+			'scripts_enabled'         => true,
+			'scripts_exclude_admins'  => false,
+			'before_checkout_code'    => '',
+			'after_checkout_code'     => '',
 			// Customizable form heading, rearrangeable billing fields & product-specific additional fields.
 			'form_heading'            => 'অর্ডার করতে নিচের ফর্মটি পূরণ করুন (Direct Order)',
 			'billing_fields'          => self::get_default_billing_fields(),
@@ -983,8 +991,36 @@ class WCIPC_Single_Product {
 			WCIPC_Checkout_Customizer::mark_style_printed_for_offer( 0 );
 		}
 
+		$is_order_received = function_exists( 'is_order_received_page' ) && is_order_received_page();
+		$before_html       = '';
+		$after_html        = '';
+		if ( ! $is_order_received && class_exists( 'WCIPC_Custom_Scripts' ) ) {
+			if ( ! self::$head_before_printed ) {
+				$candidate_before = WCIPC_Custom_Scripts::render_section_snippet( $settings, 'before', 'wcipc-sp', 'before_checkout_code', 'after_checkout_code', 'single_product' );
+				if ( '' !== $candidate_before && ( did_action( 'wp_head' ) || WCIPC_Custom_Scripts::has_visual_html( $candidate_before ) ) ) {
+					$before_html               = $candidate_before;
+					self::$head_before_printed = true;
+				}
+			}
+			$candidate_after = WCIPC_Custom_Scripts::render_section_snippet( $settings, 'after', 'wcipc-sp', 'before_checkout_code', 'after_checkout_code', 'single_product' );
+			if ( '' !== $candidate_after && WCIPC_Custom_Scripts::has_visual_html( $candidate_after ) ) {
+				$after_html          = $candidate_after;
+				self::$after_printed = true;
+			}
+		}
+
 		echo '<div id="custom-direct-checkout-wrapper" class="' . esc_attr( $wrapper_cls ) . '" data-sp-checkout="1"' . $hide_atc_attr . ' style="--brand-color:' . esc_attr( $accent ) . ';">'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Static attribute string.
+		if ( '' !== $before_html ) {
+			echo "\n<!-- FunnelCrafts Product Checkout Before Scripts & Custom CSS -->\n";
+			echo '<div class="wcipc-offer-custom-block wcipc-offer-before-checkout wcipc-sp-before-checkout">' . $before_html . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html landing content, CSS & script injection.
+			echo "\n<!-- /FunnelCrafts Product Checkout Before Scripts & Custom CSS -->\n";
+		}
 		echo WC_Shortcodes::checkout( array() ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Core WooCommerce checkout shortcode HTML.
+		if ( '' !== $after_html ) {
+			echo "\n<!-- FunnelCrafts Product Checkout After Scripts & Custom CSS -->\n";
+			echo '<div class="wcipc-offer-custom-block wcipc-offer-after-checkout wcipc-sp-after-checkout">' . $after_html . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html landing content, CSS & script injection.
+			echo "\n<!-- /FunnelCrafts Product Checkout After Scripts & Custom CSS -->\n";
+		}
 		echo '</div>';
 	}
 
@@ -1465,6 +1501,41 @@ class WCIPC_Single_Product {
 		</style>
 			<?php
 		endif;
+
+		if ( ! self::$head_before_printed && class_exists( 'WCIPC_Custom_Scripts' ) && ! ( function_exists( 'is_order_received_page' ) && is_order_received_page() ) ) {
+			$settings    = self::get_settings();
+			$before_html = WCIPC_Custom_Scripts::render_section_snippet( $settings, 'before', 'wcipc-sp', 'before_checkout_code', 'after_checkout_code', 'single_product' );
+			if ( '' !== $before_html && ! WCIPC_Custom_Scripts::has_visual_html( $before_html ) ) {
+				self::$head_before_printed = true;
+				echo "\n<!-- FunnelCrafts Product Checkout Header Scripts & Custom CSS -->\n";
+				echo $before_html . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html head injection.
+				echo "<!-- /FunnelCrafts Product Checkout Header Scripts & Custom CSS -->\n";
+			}
+		}
+	}
+
+	/**
+	 * Output non-visual Footer scripts (before </body>) on active Single Product Direct Checkout pages.
+	 */
+	public function print_footer_scripts() {
+		if ( is_admin() || wp_doing_ajax() || self::$after_printed || ! $this->is_authorized() || ! function_exists( 'is_product' ) || ! is_product() || ! self::is_active_context() ) {
+			return;
+		}
+		if ( function_exists( 'is_order_received_page' ) && is_order_received_page() ) {
+			return;
+		}
+		if ( ! class_exists( 'WCIPC_Custom_Scripts' ) ) {
+			return;
+		}
+		$settings   = self::get_settings();
+		$after_html = WCIPC_Custom_Scripts::render_section_snippet( $settings, 'after', 'wcipc-sp', 'before_checkout_code', 'after_checkout_code', 'single_product' );
+		if ( '' === $after_html ) {
+			return;
+		}
+		self::$after_printed = true;
+		echo "\n<!-- FunnelCrafts Product Checkout Footer Scripts & Custom CSS -->\n";
+		echo $after_html . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html footer injection.
+		echo "<!-- /FunnelCrafts Product Checkout Footer Scripts & Custom CSS -->\n";
 	}
 
 	/**
@@ -1878,12 +1949,12 @@ class WCIPC_Single_Product {
 		}
 
 		// 2. Sanitize product-specific custom checkout field rules (Size, Color & Custom Selections).
+		$existing_sp  = self::get_settings();
 		$clean_custom = array();
 		$clean_rules  = array();
 		if ( ! empty( $posted['wcipc_sp_rules_submitted'] ) || isset( $posted['wcipc_sp_product_rules'] ) ) {
 			$clean_rules = self::sanitize_product_rules( $posted['wcipc_sp_product_rules'] ?? array() );
 		} else {
-			$existing_sp = self::get_settings();
 			$clean_rules = isset( $existing_sp['product_rules'] ) && is_array( $existing_sp['product_rules'] )
 				? $existing_sp['product_rules']
 				: array();
@@ -1916,15 +1987,26 @@ class WCIPC_Single_Product {
 			}
 		}
 
+		$can_edit_scripts = class_exists( 'WCIPC_Custom_Scripts' ) && WCIPC_Custom_Scripts::current_user_can_edit();
+		$max_code_bytes   = class_exists( 'WCIPC_Custom_Scripts' ) ? WCIPC_Custom_Scripts::MAX_OFFER_CODE_BYTES : 204800;
+
 		$clean = array(
-			'enabled'              => ! empty( $posted['wcipc_sp_enabled'] ),
-			'placement'            => $placement,
-			'hide_add_to_cart'     => ! empty( $posted['wcipc_sp_hide_atc'] ),
-			'landing_canvas'       => ! empty( $posted['wcipc_sp_landing_canvas'] ),
-			'form_columns'         => $form_columns,
-			'show_product_bar'     => ! empty( $posted['wcipc_sp_show_product_bar'] ),
-			'show_qty_control'     => ! empty( $posted['wcipc_sp_show_qty'] ),
-			'simplify_order_review' => ! empty( $posted['wcipc_sp_simplify_order'] ),
+			'enabled'                => ! empty( $posted['wcipc_sp_enabled'] ),
+			'placement'              => $placement,
+			'hide_add_to_cart'       => ! empty( $posted['wcipc_sp_hide_atc'] ),
+			'landing_canvas'         => ! empty( $posted['wcipc_sp_landing_canvas'] ),
+			'form_columns'           => $form_columns,
+			'show_product_bar'       => ! empty( $posted['wcipc_sp_show_product_bar'] ),
+			'show_qty_control'       => ! empty( $posted['wcipc_sp_show_qty'] ),
+			'simplify_order_review'  => ! empty( $posted['wcipc_sp_simplify_order'] ),
+			'scripts_enabled'        => $can_edit_scripts ? ! empty( $posted['wcipc_sp_scripts_enabled'] ) : ! empty( $existing_sp['scripts_enabled'] ),
+			'scripts_exclude_admins' => $can_edit_scripts ? ! empty( $posted['wcipc_sp_scripts_exclude_admins'] ) : ! empty( $existing_sp['scripts_exclude_admins'] ),
+			'before_checkout_code'   => $can_edit_scripts && isset( $posted['wcipc_sp_before_checkout_code'] )
+				? WCIPC_Custom_Scripts::clean_raw_code( $posted['wcipc_sp_before_checkout_code'], $max_code_bytes )
+				: (string) ( $existing_sp['before_checkout_code'] ?? '' ),
+			'after_checkout_code'    => $can_edit_scripts && isset( $posted['wcipc_sp_after_checkout_code'] )
+				? WCIPC_Custom_Scripts::clean_raw_code( $posted['wcipc_sp_after_checkout_code'], $max_code_bytes )
+				: (string) ( $existing_sp['after_checkout_code'] ?? '' ),
 			'form_heading'         => isset( $posted['wcipc_sp_form_heading'] ) ? sanitize_text_field( $posted['wcipc_sp_form_heading'] ) : '',
 			'billing_fields'       => $clean_billing,
 			'custom_fields'        => $clean_custom,

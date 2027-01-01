@@ -13,8 +13,11 @@ class WCIPC_Catalog {
 	private static $direct_page_cache    = null;
 	private static $direct_ctx_cache     = null;
 	private static $checking_direct_page = false;
-	private static $direct_markup_cache  = null;
-	private static $rendering_slider     = false;
+	private static $direct_markup_cache   = null;
+	private static $rendering_slider      = false;
+	private static $head_before_printed   = false;
+	private static $visual_before_printed = false;
+	private static $after_printed         = false;
 
 	/**
 	 * @var WCIPC_License
@@ -65,9 +68,14 @@ class WCIPC_Catalog {
 		add_action( 'woocommerce_after_shop_loop_item', array( $this, 'mark_loop_item_end' ), 999 );
 		add_filter( 'woocommerce_product_get_image', array( $this, 'filter_loop_product_get_image' ), 999, 5 );
 
-		// Scoped inline CSS in `<head>` (zero FOUC, zero extra HTTP request) & body class marker.
+		// Scoped inline CSS in `<head>` (zero FOUC, zero extra HTTP request), custom scripts & body class marker.
 		add_filter( 'body_class', array( $this, 'add_body_class' ), 20 );
 		add_action( 'wp_head', array( $this, 'print_catalog_inline_css' ), 30 );
+		add_action( 'wp_head', array( $this, 'print_catalog_header_scripts' ), 99 );
+		add_action( 'woocommerce_before_shop_loop', array( __CLASS__, 'maybe_render_visual_header_html' ), 5 );
+		add_action( 'woocommerce_after_shop_loop', array( __CLASS__, 'maybe_render_visual_footer_html' ), 25 );
+		add_filter( 'render_block', array( $this, 'filter_catalog_block_visual_scripts' ), 20, 2 );
+		add_action( 'wp_footer', array( $this, 'print_catalog_footer_scripts' ), 99 );
 	}
 
 	/**
@@ -93,6 +101,11 @@ class WCIPC_Catalog {
 			'grid_columns_mobile'     => 2,
 			// Independent Blank Canvas Mode for Shop, Category & Catalog Direct Checkout pages.
 			'landing_canvas'          => false,
+			// Optional Header & Footer Scripts / Custom CSS for Shop, Category & Catalog Direct Checkout pages.
+			'scripts_enabled'         => true,
+			'scripts_exclude_admins'  => false,
+			'header_code'             => '',
+			'footer_code'             => '',
 			// Direct Checkout Button behavior.
 			'convert_to_direct'        => true,
 			'use_sp_checkout_thankyou' => true,
@@ -388,10 +401,39 @@ class WCIPC_Catalog {
 			return '';
 		}
 
+		$is_order_received = function_exists( 'is_order_received_page' ) && is_order_received_page();
+		$before_html       = '';
+		$after_html        = '';
+		$cat_settings      = self::get_settings();
+		if ( ! $is_order_received && ! empty( $cat_settings['enabled'] ) && class_exists( 'WCIPC_Custom_Scripts' ) ) {
+			if ( ! self::$head_before_printed && ! self::$visual_before_printed ) {
+				$candidate_before = WCIPC_Custom_Scripts::render_section_snippet( $cat_settings, 'before', 'wcipc-cat', 'header_code', 'footer_code', 'catalog' );
+				if ( '' !== $candidate_before && ( did_action( 'wp_head' ) || WCIPC_Custom_Scripts::has_visual_html( $candidate_before ) ) ) {
+					$before_html                 = $candidate_before;
+					self::$visual_before_printed = true;
+				}
+			}
+			$candidate_after = WCIPC_Custom_Scripts::render_section_snippet( $cat_settings, 'after', 'wcipc-cat', 'header_code', 'footer_code', 'catalog' );
+			if ( '' !== $candidate_after && WCIPC_Custom_Scripts::has_visual_html( $candidate_after ) ) {
+				$after_html          = $candidate_after;
+				self::$after_printed = true;
+			}
+		}
+
 		ob_start();
 		echo $btn_fallback_css; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Generated sanitized CSS rules.
 		echo '<div id="custom-direct-checkout-wrapper" class="' . esc_attr( $wrapper_cls ) . '" data-sp-checkout="1" data-catalog-checkout="1" style="--brand-color:' . esc_attr( $accent ) . ';">';
+		if ( '' !== $before_html ) {
+			echo "\n<!-- FunnelCrafts Catalog Direct Checkout Before Scripts & Custom CSS -->\n";
+			echo '<div class="wcipc-offer-custom-block wcipc-offer-before-checkout wcipc-cat-before-checkout">' . $before_html . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html landing content, CSS & script injection.
+			echo "\n<!-- /FunnelCrafts Catalog Direct Checkout Before Scripts & Custom CSS -->\n";
+		}
 		echo $checkout_html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		if ( '' !== $after_html ) {
+			echo "\n<!-- FunnelCrafts Catalog Direct Checkout After Scripts & Custom CSS -->\n";
+			echo '<div class="wcipc-offer-custom-block wcipc-offer-after-checkout wcipc-cat-after-checkout">' . $after_html . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html landing content, CSS & script injection.
+			echo "\n<!-- /FunnelCrafts Catalog Direct Checkout After Scripts & Custom CSS -->\n";
+		}
 		echo '</div>';
 		self::$direct_markup_cache = ob_get_clean();
 		return self::$direct_markup_cache;
@@ -1229,6 +1271,158 @@ class WCIPC_Catalog {
 	}
 
 	/**
+	 * Determine whether Catalog & Category Header/Footer custom scripts should run on the current page.
+	 * Never bleeds onto Single Product pages, Offer Funnels, Cart, Account, or Thank You pages.
+	 */
+	public static function is_catalog_script_context() {
+		if ( is_admin() || wp_doing_ajax() || wp_doing_cron() || ! did_action( 'wp' ) ) {
+			return false;
+		}
+		$settings = self::get_settings();
+		if ( empty( $settings['enabled'] ) || empty( $settings['scripts_enabled'] ) ) {
+			return false;
+		}
+		if ( function_exists( 'is_order_received_page' ) && is_order_received_page() ) {
+			return false;
+		}
+		if ( class_exists( 'WCIPC_Pixel' ) && WCIPC_Pixel::is_custom_thankyou_request() ) {
+			return false;
+		}
+		if ( self::is_direct_checkout_page() ) {
+			return true;
+		}
+		if ( ( function_exists( 'is_product' ) && is_product() ) || ( function_exists( 'is_cart' ) && is_cart() ) || ( function_exists( 'is_checkout' ) && is_checkout() ) || ( function_exists( 'is_account_page' ) && is_account_page() ) ) {
+			return false;
+		}
+		if ( ! empty( $GLOBALS['wcipc_selector_data'] ) || ( class_exists( 'WCIPC_Checkout_Customizer' ) && WCIPC_Checkout_Customizer::detect_page_offer_id() > 0 ) ) {
+			return false;
+		}
+		$is_archive = (
+			( function_exists( 'is_shop' ) && is_shop() ) ||
+			( function_exists( 'is_product_category' ) && is_product_category() ) ||
+			( function_exists( 'is_product_tag' ) && is_product_tag() ) ||
+			( function_exists( 'is_product_taxonomy' ) && is_product_taxonomy() )
+		);
+		if ( $is_archive ) {
+			return (bool) apply_filters( 'wcipc_is_catalog_scripts_context', true, $settings );
+		}
+
+		$matched_grid = false;
+		if ( 'archives_only' !== ( $settings['scope'] ?? 'all_grids' ) && is_singular() ) {
+			$post = get_post( get_queried_object_id() );
+			if ( $post ) {
+				$raw_content = (string) $post->post_content;
+				if ( preg_match( '/\[(?:products|product_category|recent_products|sale_products|best_selling_products|top_rated_products|featured_products)\b|<!--\s*wp:woocommerce\/(?:product-collection|all-products|product-category|handpicked-products|product-new|product-best-sellers|product-on-sale|product-top-rated)\b/i', $raw_content ) ) {
+					$matched_grid = true;
+				}
+			}
+		}
+
+		return (bool) apply_filters( 'wcipc_is_catalog_scripts_context', $matched_grid, $settings );
+	}
+
+	/**
+	 * Output non-visual Catalog Header Scripts & Custom CSS inside `<head>`.
+	 */
+	public function print_catalog_header_scripts() {
+		if ( ! $this->is_authorized() || ! self::is_catalog_script_context() || ! class_exists( 'WCIPC_Custom_Scripts' ) ) {
+			return;
+		}
+		$settings = self::get_settings();
+		$header   = WCIPC_Custom_Scripts::render_section_snippet( $settings, 'before', 'wcipc-cat', 'header_code', 'footer_code', 'catalog' );
+		if ( '' !== $header && ! WCIPC_Custom_Scripts::has_visual_html( $header ) ) {
+			self::$head_before_printed = true;
+			echo "\n<!-- FunnelCrafts Catalog & Category Header Scripts & Custom CSS -->\n";
+			echo $header . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html head injection.
+			echo "<!-- /FunnelCrafts Catalog & Category Header Scripts & Custom CSS -->\n";
+		}
+	}
+
+	/**
+	 * Render visual HTML header block (e.g., promo banner `<section>`) before the shop/category product loop.
+	 */
+	public static function maybe_render_visual_header_html() {
+		if ( self::$head_before_printed || self::$visual_before_printed || ! self::is_catalog_script_context() || self::is_direct_checkout_page() || ! class_exists( 'WCIPC_Custom_Scripts' ) ) {
+			return;
+		}
+		$settings = self::get_settings();
+		$header   = WCIPC_Custom_Scripts::render_section_snippet( $settings, 'before', 'wcipc-cat', 'header_code', 'footer_code', 'catalog' );
+		if ( '' !== $header && WCIPC_Custom_Scripts::has_visual_html( $header ) ) {
+			self::$visual_before_printed = true;
+			echo "\n<!-- FunnelCrafts Catalog & Category Header Block -->\n";
+			echo '<div class="wcipc-offer-custom-block wcipc-cat-before-loop">' . $header . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html banner/CSS/JS injection.
+			echo "\n<!-- /FunnelCrafts Catalog & Category Header Block -->\n";
+		}
+	}
+
+	/**
+	 * Render visual HTML footer block after the shop/category product loop.
+	 */
+	public static function maybe_render_visual_footer_html() {
+		if ( self::$after_printed || ! self::is_catalog_script_context() || self::is_direct_checkout_page() || ! class_exists( 'WCIPC_Custom_Scripts' ) ) {
+			return;
+		}
+		$settings = self::get_settings();
+		$footer   = WCIPC_Custom_Scripts::render_section_snippet( $settings, 'after', 'wcipc-cat', 'header_code', 'footer_code', 'catalog' );
+		if ( '' !== $footer && WCIPC_Custom_Scripts::has_visual_html( $footer ) ) {
+			self::$after_printed = true;
+			echo "\n<!-- FunnelCrafts Catalog & Category Footer Block -->\n";
+			echo '<div class="wcipc-offer-custom-block wcipc-cat-after-loop">' . $footer . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html footer block/CSS/JS injection.
+			echo "\n<!-- /FunnelCrafts Catalog & Category Footer Block -->\n";
+		}
+	}
+
+	/**
+	 * For Block Themes (FSE) rendering `woocommerce/product-collection`, `woocommerce/all-products`,
+	 * or `woocommerce/legacy-template`, wrap any visual Catalog Header/Footer HTML cleanly around the grid.
+	 */
+	public function filter_catalog_block_visual_scripts( $block_content, $block ) {
+		if ( ! is_array( $block ) || empty( $block['blockName'] ) || ! $this->is_authorized() || ! self::is_catalog_script_context() || self::is_direct_checkout_page() ) {
+			return $block_content;
+		}
+		$target_blocks = array(
+			'woocommerce/product-collection',
+			'woocommerce/all-products',
+			'woocommerce/legacy-template',
+			'woocommerce/product-category',
+		);
+		if ( ! in_array( $block['blockName'], $target_blocks, true ) || ! class_exists( 'WCIPC_Custom_Scripts' ) ) {
+			return $block_content;
+		}
+		$prefix = '';
+		$suffix = '';
+		if ( ! self::$head_before_printed && ! self::$visual_before_printed ) {
+			ob_start();
+			self::maybe_render_visual_header_html();
+			$prefix = ob_get_clean();
+		}
+		if ( ! self::$after_printed ) {
+			ob_start();
+			self::maybe_render_visual_footer_html();
+			$suffix = ob_get_clean();
+		}
+		return $prefix . $block_content . $suffix;
+	}
+
+	/**
+	 * Output Catalog Footer Scripts & Custom CSS before `</body>` (or fallback if not yet printed).
+	 */
+	public function print_catalog_footer_scripts() {
+		if ( ! $this->is_authorized() || self::$after_printed || ! self::is_catalog_script_context() || ! class_exists( 'WCIPC_Custom_Scripts' ) ) {
+			return;
+		}
+		$settings = self::get_settings();
+		$footer   = WCIPC_Custom_Scripts::render_section_snippet( $settings, 'after', 'wcipc-cat', 'header_code', 'footer_code', 'catalog' );
+		if ( '' === $footer ) {
+			return;
+		}
+		self::$after_printed = true;
+		echo "\n<!-- FunnelCrafts Catalog & Category Footer Scripts & Custom CSS -->\n";
+		echo $footer . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html footer injection.
+		echo "<!-- /FunnelCrafts Catalog & Category Footer Scripts & Custom CSS -->\n";
+	}
+
+	/**
 	 * Add body class marker when Catalog & Category Customizer is active on this page.
 	 */
 	public function add_body_class( $classes ) {
@@ -1616,12 +1810,24 @@ class WCIPC_Catalog {
 		$raw_mob_cols  = isset( $posted['wcipc_cat_cols_mobile'] ) ? intval( $posted['wcipc_cat_cols_mobile'] ) : 2;
 		$cols_mobile   = in_array( $raw_mob_cols, array( 0, 1, 2, 3 ), true ) ? $raw_mob_cols : 2;
 
+		$existing         = self::get_settings();
+		$can_edit_scripts = class_exists( 'WCIPC_Custom_Scripts' ) && WCIPC_Custom_Scripts::current_user_can_edit();
+		$max_code_bytes   = class_exists( 'WCIPC_Custom_Scripts' ) ? WCIPC_Custom_Scripts::MAX_OFFER_CODE_BYTES : 204800;
+
 		$clean = array(
 			'enabled'                 => ! empty( $posted['wcipc_cat_enabled'] ),
 			'scope'                   => ( isset( $posted['wcipc_cat_scope'] ) && 'archives_only' === $posted['wcipc_cat_scope'] ) ? 'archives_only' : 'all_grids',
 			'grid_columns_desktop'    => $cols_desktop,
 			'grid_columns_mobile'     => $cols_mobile,
 			'landing_canvas'          => ! empty( $posted['wcipc_cat_landing_canvas'] ),
+			'scripts_enabled'         => $can_edit_scripts ? ! empty( $posted['wcipc_cat_scripts_enabled'] ) : ! empty( $existing['scripts_enabled'] ),
+			'scripts_exclude_admins'  => $can_edit_scripts ? ! empty( $posted['wcipc_cat_scripts_exclude_admins'] ) : ! empty( $existing['scripts_exclude_admins'] ),
+			'header_code'             => $can_edit_scripts && isset( $posted['wcipc_cat_header_code'] )
+				? WCIPC_Custom_Scripts::clean_raw_code( $posted['wcipc_cat_header_code'], $max_code_bytes )
+				: (string) ( $existing['header_code'] ?? '' ),
+			'footer_code'             => $can_edit_scripts && isset( $posted['wcipc_cat_footer_code'] )
+				? WCIPC_Custom_Scripts::clean_raw_code( $posted['wcipc_cat_footer_code'], $max_code_bytes )
+				: (string) ( $existing['footer_code'] ?? '' ),
 			'convert_to_direct'        => ! empty( $posted['wcipc_cat_convert_direct'] ),
 			'use_sp_checkout_thankyou' => ! empty( $posted['wcipc_cat_use_sp_ui'] ),
 			'button_action'           => ( isset( $posted['wcipc_cat_btn_action'] ) && 'product_page' === $posted['wcipc_cat_btn_action'] ) ? 'product_page' : 'checkout',

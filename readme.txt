@@ -6,7 +6,7 @@ Tested up to: 6.7
 Requires PHP: 7.4
 WC requires at least: 7.0
 WC tested up to: 9.6
-Stable tag: 1.5.2
+Stable tag: 1.5.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -46,6 +46,9 @@ All-in-one WooCommerce conversion funnel & visual slider studio: one-page instan
 3. Activate **FunnelCrafts** and open **FunnelCrafts** from the WordPress admin sidebar.
 
 == Changelog ==
+
+= 1.5.3 =
+* Restored custom script injectors for Product Page Direct Checkout and Catalog & Category Page Customizer, including CodeMirror IDE editors, head/footer/checkout & archive/block/canvas injection, and admin settings persistence.
 
 = 1.5.2 =
 * Collapsible Product Field Rules: each product-specific Size/Color rule now collapses by default with the assigned Product Name(s) right in the rule header, plus a guided Step 1 prompt to search/assign target product(s) or IDs first.

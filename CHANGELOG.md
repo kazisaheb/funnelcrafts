@@ -1,5 +1,8 @@
 # FunnelCrafts Changelog
 
+## 1.5.3
+- Restored custom script injectors for Product Page Direct Checkout and Catalog & Category Page Customizer, including CodeMirror IDE editors, head/footer/checkout & archive/block/canvas injection, and admin settings persistence.
+
 ## 1.5.2
 - Collapsible Product Field Rules: each product-specific Size/Color rule now collapses by default with the assigned Product Name(s) right in the rule header, plus a guided Step 1 prompt to search/assign target product(s) or IDs first.
 - Collapsible Admin Sections Across All Panels: every settings card section across Offer Funnels, Product Checkout, Catalog, Pixel Setup, Header & Footer Scripts, and Protection now collapses by default with instant Expand/Collapse controls and automatic Select2/CodeMirror/Slider Preview refresh.
