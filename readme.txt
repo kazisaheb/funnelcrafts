@@ -6,7 +6,7 @@ Tested up to: 6.7
 Requires PHP: 7.4
 WC requires at least: 7.0
 WC tested up to: 9.6
-Stable tag: 1.5.4
+Stable tag: 1.5.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -46,6 +46,9 @@ All-in-one WooCommerce conversion funnel & visual slider studio: one-page instan
 3. Activate **FunnelCrafts** and open **FunnelCrafts** from the WordPress admin sidebar.
 
 == Changelog ==
+
+= 1.5.5 =
+* Removed URL conditional rules from Header & Footer Scripts (restored to v1.5.3 behavior) and added Before & After Checkout Form conditional script injection (based on Page Path or Full URL Contains/Equals/Starts With/Ends With/Wildcard rules) across Standard WooCommerce Checkout (/checkout/ via Checkout Scripts), Offer Funnels (Tab 8), Product Page Direct Checkout, and Catalog Customizer.
 
 = 1.5.4 =
 * Added conditional scripts injection based on Page Path or Full URL (Contains, Does Not Contain, Equals, Does Not Equal, Starts With, Ends With, Wildcard) with AND/OR condition matching and multi-rule Header & Footer Conditional Script Rules across Header & Footer Scripts, Offer Funnels, Product Page Direct Checkout, and Catalog Customizer.

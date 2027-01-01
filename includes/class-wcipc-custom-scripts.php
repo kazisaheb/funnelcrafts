@@ -64,15 +64,12 @@ class WCIPC_Custom_Scripts {
 	 */
 	public static function get_default_settings() {
 		return array(
-			'enabled'           => true,
-			'scope'             => 'sitewide', // 'sitewide' | 'exclude_checkout' | 'funnels_only' | 'url_match' | 'url_exclude'
-			'exclude_admins'    => false,
-			'condition_match'   => 'all', // 'all' | 'any'
-			'conditions'        => array(),
-			'header_code'       => '',
-			'footer_code'       => '',
-			'conditional_rules' => array(),
-			'updated_at'        => 0,
+			'enabled'        => true,
+			'scope'          => 'sitewide', // 'sitewide' | 'exclude_checkout' | 'funnels_only'
+			'exclude_admins' => false,
+			'header_code'    => '',
+			'footer_code'    => '',
+			'updated_at'     => 0,
 		);
 	}
 
@@ -85,12 +82,18 @@ class WCIPC_Custom_Scripts {
 		}
 		$saved  = get_option( self::OPTION_KEY, array() );
 		$merged = wp_parse_args( is_array( $saved ) ? $saved : array(), self::get_default_settings() );
+		if ( ! in_array( (string) ( $merged['scope'] ?? 'sitewide' ), array( 'sitewide', 'exclude_checkout', 'funnels_only' ), true ) ) {
+			$merged['scope'] = 'sitewide';
+		}
 
-		$merged['condition_match']   = ( isset( $merged['condition_match'] ) && 'any' === $merged['condition_match'] ) ? 'any' : 'all';
-		$merged['conditions']        = self::sanitize_url_conditions_array( $merged['conditions'] ?? array() );
-		$merged['conditional_rules'] = self::sanitize_conditional_rules( $merged['conditional_rules'] ?? array() );
-
-		self::$settings_cache = $merged;
+		self::$settings_cache = array(
+			'enabled'        => ! empty( $merged['enabled'] ),
+			'scope'          => (string) $merged['scope'],
+			'exclude_admins' => ! empty( $merged['exclude_admins'] ),
+			'header_code'    => (string) ( $merged['header_code'] ?? '' ),
+			'footer_code'    => (string) ( $merged['footer_code'] ?? '' ),
+			'updated_at'     => intval( $merged['updated_at'] ?? 0 ),
+		);
 		return self::$settings_cache;
 	}
 
@@ -101,28 +104,14 @@ class WCIPC_Custom_Scripts {
 	}
 
 	/**
-	 * Whether custom header/footer injection is enabled AND has at least one non-empty snippet
-	 * (global Header/Footer code or at least one enabled Conditional Script Rule with code).
+	 * Whether custom header/footer injection is enabled AND has at least one non-empty snippet.
 	 */
 	public static function is_active_with_code() {
 		$s = self::get_settings();
 		if ( empty( $s['enabled'] ) ) {
 			return false;
 		}
-		if ( '' !== trim( (string) ( $s['header_code'] ?? '' ) ) || '' !== trim( (string) ( $s['footer_code'] ?? '' ) ) ) {
-			return true;
-		}
-		if ( ! empty( $s['conditional_rules'] ) && is_array( $s['conditional_rules'] ) ) {
-			foreach ( $s['conditional_rules'] as $rule ) {
-				if ( empty( $rule['enabled'] ) ) {
-					continue;
-				}
-				if ( '' !== trim( (string) ( $rule['header_code'] ?? '' ) ) || '' !== trim( (string) ( $rule['footer_code'] ?? '' ) ) ) {
-					return true;
-				}
-			}
-		}
-		return false;
+		return ( '' !== trim( (string) ( $s['header_code'] ?? '' ) ) || '' !== trim( (string) ( $s['footer_code'] ?? '' ) ) );
 	}
 
 	/**
@@ -327,27 +316,30 @@ class WCIPC_Custom_Scripts {
 	}
 
 	/**
-	 * Sanitize an array of Conditional Script Rules (each with Page Path/URL conditions + Header & Footer code).
+	 * Sanitize an array of Conditional Checkout Script Rules (each with Page Path/URL conditions + Before & After code).
 	 *
 	 * @param mixed $raw_rules Raw posted or saved rules.
+	 * @param int   $max_bytes Maximum byte length per snippet field.
 	 * @return array<int,array<string,mixed>>
 	 */
-	public static function sanitize_conditional_rules( $raw_rules ) {
+	public static function sanitize_conditional_rules( $raw_rules, $max_bytes = self::MAX_OFFER_CODE_BYTES ) {
 		if ( ! is_array( $raw_rules ) ) {
 			return array();
 		}
 		$clean = array();
 
-		foreach ( $raw_rules as $idx => $rule ) {
+		foreach ( $raw_rules as $rule ) {
 			if ( ! is_array( $rule ) ) {
 				continue;
 			}
 			$conditions  = self::sanitize_url_conditions_array( $rule['conditions'] ?? array() );
-			$header_code = isset( $rule['header_code'] ) ? self::clean_raw_code( $rule['header_code'], self::MAX_CODE_BYTES ) : '';
-			$footer_code = isset( $rule['footer_code'] ) ? self::clean_raw_code( $rule['footer_code'], self::MAX_CODE_BYTES ) : '';
+			$raw_before  = $rule['before_code'] ?? ( $rule['header_code'] ?? '' );
+			$raw_after   = $rule['after_code'] ?? ( $rule['footer_code'] ?? '' );
+			$before_code = '' !== trim( (string) $raw_before ) ? self::clean_raw_code( $raw_before, $max_bytes ) : '';
+			$after_code  = '' !== trim( (string) $raw_after ) ? self::clean_raw_code( $raw_after, $max_bytes ) : '';
 			$label       = isset( $rule['label'] ) ? sanitize_text_field( trim( (string) $rule['label'] ) ) : '';
 
-			if ( empty( $conditions ) && '' === $header_code && '' === $footer_code && '' === $label ) {
+			if ( empty( $conditions ) && '' === $before_code && '' === $after_code && '' === $label ) {
 				continue;
 			}
 
@@ -362,8 +354,8 @@ class WCIPC_Custom_Scripts {
 				'enabled'     => array_key_exists( 'enabled', $rule ) ? ! empty( $rule['enabled'] ) : true,
 				'match'       => ( isset( $rule['match'] ) && 'any' === $rule['match'] ) ? 'any' : 'all',
 				'conditions'  => $conditions,
-				'header_code' => $header_code,
-				'footer_code' => $footer_code,
+				'before_code' => $before_code,
+				'after_code'  => $after_code,
 			);
 
 			if ( count( $clean ) >= self::MAX_COND_RULES ) {
@@ -372,6 +364,26 @@ class WCIPC_Custom_Scripts {
 		}
 
 		return $clean;
+	}
+
+	/**
+	 * Determine whether any enabled conditional checkout script rule contains non-empty Before or After code.
+	 */
+	public static function has_active_conditional_rules_code( $rules ) {
+		if ( ! is_array( $rules ) ) {
+			return false;
+		}
+		foreach ( $rules as $rule ) {
+			if ( ! is_array( $rule ) || empty( $rule['enabled'] ) ) {
+				continue;
+			}
+			$b = (string) ( $rule['before_code'] ?? $rule['header_code'] ?? '' );
+			$a = (string) ( $rule['after_code'] ?? $rule['footer_code'] ?? '' );
+			if ( '' !== trim( $b ) || '' !== trim( $a ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -546,35 +558,7 @@ class WCIPC_Custom_Scripts {
 	}
 
 	/**
-	 * Check whether global scripts (outside per-rule injectors) match the configured Global Scope.
-	 */
-	private function should_inject_global_snippet( array $settings ) {
-		$scope = (string) ( $settings['scope'] ?? 'sitewide' );
-		if ( 'exclude_checkout' === $scope && self::is_funnelcrafts_or_checkout_page() ) {
-			return false;
-		}
-		if ( 'funnels_only' === $scope && ! self::is_funnelcrafts_or_checkout_page() ) {
-			return false;
-		}
-		if ( 'url_match' === $scope ) {
-			return self::matches_url_conditions(
-				'include',
-				(string) ( $settings['condition_match'] ?? 'all' ),
-				is_array( $settings['conditions'] ?? null ) ? $settings['conditions'] : array()
-			);
-		}
-		if ( 'url_exclude' === $scope ) {
-			return self::matches_url_conditions(
-				'exclude',
-				(string) ( $settings['condition_match'] ?? 'all' ),
-				is_array( $settings['conditions'] ?? null ) ? $settings['conditions'] : array()
-			);
-		}
-		return true;
-	}
-
-	/**
-	 * Check whether global script engine is enabled & permitted on the current frontend request.
+	 * Check whether global scripts (Header & Footer Scripts) should run on the current frontend request.
 	 */
 	private function can_inject_on_request( array $settings ) {
 		if ( empty( $settings['enabled'] ) || ! $this->is_authorized() ) {
@@ -582,6 +566,14 @@ class WCIPC_Custom_Scripts {
 		}
 
 		if ( self::is_blocked_execution_context( ! empty( $settings['exclude_admins'] ) ) ) {
+			return false;
+		}
+
+		$scope = (string) ( $settings['scope'] ?? 'sitewide' );
+		if ( 'exclude_checkout' === $scope && self::is_funnelcrafts_or_checkout_page() ) {
+			return false;
+		}
+		if ( 'funnels_only' === $scope && ! self::is_funnelcrafts_or_checkout_page() ) {
 			return false;
 		}
 
@@ -744,74 +736,143 @@ class WCIPC_Custom_Scripts {
 	}
 
 	/**
-	 * Render prepared Before/After code for any FunnelCrafts settings array (Offer Funnel, Single Product, or Catalog).
+	 * Collect prepared Before/After output pieces for any FunnelCrafts Checkout or Section injector
+	 * (combining primary snippet if URL conditions match + every matched enabled conditional rule).
 	 *
 	 * @param array  $settings   Settings array containing `scripts_enabled`, `scripts_exclude_admins`, and code fields.
 	 * @param string $location   'before' or 'after'.
 	 * @param string $id_prefix  Tag ID prefix for auto-wrapped bare CSS/JS.
 	 * @param string $before_key Key name for before/header code.
 	 * @param string $after_key  Key name for after/footer code.
-	 * @param string $context    Filter context identifier ('offer' | 'single_product' | 'catalog').
-	 * @return string Prepared HTML/CSS/JS output or empty string.
+	 * @param string $context    Filter context identifier ('offer' | 'single_product' | 'catalog' | 'wc_checkout').
+	 * @param string $rules_key  Array key holding conditional Page Path / URL rules.
+	 * @return array{head:string,visual:string,all:string}
 	 */
-	public static function render_section_snippet( array $settings, $location, $id_prefix = 'wcipc-custom', $before_key = 'before_checkout_code', $after_key = 'after_checkout_code', $context = 'offer' ) {
+	public static function get_section_output_parts( array $settings, $location, $id_prefix = 'wcipc-custom', $before_key = 'before_checkout_code', $after_key = 'after_checkout_code', $context = 'offer', $rules_key = 'scripts_conditional_rules' ) {
+		$empty = array(
+			'head'   => '',
+			'visual' => '',
+			'all'    => '',
+		);
+
 		if ( empty( $settings['scripts_enabled'] ) ) {
-			return '';
+			return $empty;
 		}
 
 		if ( self::is_blocked_execution_context( ! empty( $settings['scripts_exclude_admins'] ) ) ) {
-			return '';
-		}
-
-		$cond_mode = isset( $settings['scripts_condition_mode'] ) ? (string) $settings['scripts_condition_mode'] : 'all';
-		if ( 'all' !== $cond_mode ) {
-			$cond_match = isset( $settings['scripts_condition_match'] ) ? (string) $settings['scripts_condition_match'] : 'all';
-			$cond_rows  = isset( $settings['scripts_conditions'] ) && is_array( $settings['scripts_conditions'] ) ? $settings['scripts_conditions'] : array();
-			if ( ! self::matches_url_conditions( $cond_mode, $cond_match, $cond_rows ) ) {
-				return '';
-			}
+			return $empty;
 		}
 
 		$location = ( 'after' === $location ) ? 'after' : 'before';
 		if ( 'offer' === $context && ! apply_filters( 'wcipc_should_inject_offer_scripts', true, $settings, $location ) ) {
-			return '';
+			return $empty;
 		}
 		if ( ! apply_filters( 'wcipc_should_inject_section_scripts', true, $settings, $location, $context ) ) {
-			return '';
+			return $empty;
 		}
 
-		$raw = ( 'before' === $location )
+		$cond_mode  = isset( $settings['scripts_condition_mode'] ) ? (string) $settings['scripts_condition_mode'] : 'all';
+		$cond_match = isset( $settings['scripts_condition_match'] ) ? (string) $settings['scripts_condition_match'] : 'all';
+		$cond_rows  = isset( $settings['scripts_conditions'] ) && is_array( $settings['scripts_conditions'] ) ? $settings['scripts_conditions'] : array();
+		$raw        = ( 'before' === $location )
 			? (string) ( $settings[ $before_key ] ?? '' )
 			: (string) ( $settings[ $after_key ] ?? '' );
+		$rules      = isset( $settings[ $rules_key ] ) && is_array( $settings[ $rules_key ] ) ? $settings[ $rules_key ] : array();
+		$req_url    = self::get_current_request_context()['url'];
 
-		if ( '' === trim( $raw ) ) {
-			return '';
-		}
-
-		$cache_key = md5( $context . '|' . $location . '|' . $id_prefix . '|' . $raw );
-		if ( isset( self::$rendered_sections_cache[ $cache_key ] ) ) {
+		$cache_key = md5( $context . '|' . $location . '|' . $id_prefix . '|' . $req_url . '|' . $cond_mode . '|' . $cond_match . '|' . wp_json_encode( $cond_rows ) . '|' . $raw . '|' . wp_json_encode( $rules ) );
+		if ( isset( self::$rendered_sections_cache[ $cache_key ] ) && is_array( self::$rendered_sections_cache[ $cache_key ] ) ) {
 			return self::$rendered_sections_cache[ $cache_key ];
 		}
 
-		$output = self::prepare_output( $raw, $location, $id_prefix );
-		if ( '' === $output ) {
-			self::$rendered_sections_cache[ $cache_key ] = '';
-			return '';
+		$candidates = array();
+		if ( '' !== trim( $raw ) ) {
+			if ( 'all' === $cond_mode || self::matches_url_conditions( $cond_mode, $cond_match, $cond_rows ) ) {
+				$candidates[] = array(
+					'raw'    => $raw,
+					'prefix' => $id_prefix,
+				);
+			}
 		}
 
-		$output = self::render_shortcodes_safely( $output );
-		if ( '' === $output ) {
-			self::$rendered_sections_cache[ $cache_key ] = '';
-			return '';
+		foreach ( $rules as $rule ) {
+			if ( ! is_array( $rule ) || empty( $rule['enabled'] ) ) {
+				continue;
+			}
+			$rule_raw = ( 'before' === $location )
+				? (string) ( $rule['before_code'] ?? $rule['header_code'] ?? '' )
+				: (string) ( $rule['after_code'] ?? $rule['footer_code'] ?? '' );
+			if ( '' === trim( $rule_raw ) ) {
+				continue;
+			}
+			$rule_conds = isset( $rule['conditions'] ) && is_array( $rule['conditions'] ) ? $rule['conditions'] : array();
+			if ( ! self::matches_url_conditions( 'include', (string) ( $rule['match'] ?? 'all' ), $rule_conds ) ) {
+				continue;
+			}
+			$rule_id      = sanitize_html_class( (string) ( $rule['id'] ?? 'rule' ) );
+			$candidates[] = array(
+				'raw'    => $rule_raw,
+				'prefix' => $id_prefix . '-' . ( '' !== $rule_id ? $rule_id : 'rule' ),
+			);
 		}
 
-		if ( 'offer' === $context ) {
-			$output = (string) apply_filters( 'wcipc_offer_custom_script_output', $output, $settings, $location );
+		if ( empty( $candidates ) ) {
+			self::$rendered_sections_cache[ $cache_key ] = $empty;
+			return $empty;
 		}
-		$output = (string) apply_filters( 'wcipc_section_custom_script_output', $output, $settings, $location, $context );
 
-		self::$rendered_sections_cache[ $cache_key ] = $output;
-		return $output;
+		$head_parts   = array();
+		$visual_parts = array();
+		$all_parts    = array();
+
+		foreach ( $candidates as $cand ) {
+			$output = self::prepare_output( $cand['raw'], $location, $cand['prefix'] );
+			if ( '' === $output ) {
+				continue;
+			}
+			$output = self::render_shortcodes_safely( $output );
+			if ( '' === $output ) {
+				continue;
+			}
+			if ( 'offer' === $context ) {
+				$output = (string) apply_filters( 'wcipc_offer_custom_script_output', $output, $settings, $location );
+			}
+			$output = (string) apply_filters( 'wcipc_section_custom_script_output', $output, $settings, $location, $context );
+			if ( '' === trim( $output ) ) {
+				continue;
+			}
+			$all_parts[] = $output;
+			if ( self::has_visual_html( $output ) ) {
+				$visual_parts[] = $output;
+			} else {
+				$head_parts[] = $output;
+			}
+		}
+
+		$res = array(
+			'head'   => implode( "\n", $head_parts ),
+			'visual' => implode( "\n", $visual_parts ),
+			'all'    => implode( "\n", $all_parts ),
+		);
+
+		self::$rendered_sections_cache[ $cache_key ] = $res;
+		return $res;
+	}
+
+	/**
+	 * Render prepared Before/After code for any FunnelCrafts settings array (Offer Funnel, Single Product, Catalog, or WC Checkout).
+	 *
+	 * @param array  $settings   Settings array containing `scripts_enabled`, `scripts_exclude_admins`, and code fields.
+	 * @param string $location   'before' or 'after'.
+	 * @param string $id_prefix  Tag ID prefix for auto-wrapped bare CSS/JS.
+	 * @param string $before_key Key name for before/header code.
+	 * @param string $after_key  Key name for after/footer code.
+	 * @param string $context    Filter context identifier ('offer' | 'single_product' | 'catalog' | 'wc_checkout').
+	 * @return string Prepared HTML/CSS/JS output or empty string.
+	 */
+	public static function render_section_snippet( array $settings, $location, $id_prefix = 'wcipc-custom', $before_key = 'before_checkout_code', $after_key = 'after_checkout_code', $context = 'offer' ) {
+		$parts = self::get_section_output_parts( $settings, $location, $id_prefix, $before_key, $after_key, $context );
+		return $parts['all'];
 	}
 
 	/**
@@ -834,7 +895,7 @@ class WCIPC_Custom_Scripts {
 	}
 
 	/**
-	 * Output custom scripts, verification tags, and CSS directly inside site `<head>` (global + matched conditional rules).
+	 * Output custom scripts, verification tags, and CSS directly inside site `<head>`.
 	 */
 	public function output_header_code() {
 		$settings = self::get_settings();
@@ -843,47 +904,26 @@ class WCIPC_Custom_Scripts {
 		}
 
 		$raw = trim( (string) ( $settings['header_code'] ?? '' ) );
-		if ( '' !== $raw && $this->should_inject_global_snippet( $settings ) ) {
-			$output = self::prepare_output( $raw, 'header' );
-			if ( '' !== $output ) {
-				$output = self::render_shortcodes_safely( $output );
-				if ( '' !== $output && ! self::has_visual_html( $output ) ) {
-					echo "\n<!-- FunnelCrafts Custom Header Scripts & CSS -->\n";
-					echo $output . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html injection.
-					echo "<!-- /FunnelCrafts Custom Header Scripts & CSS -->\n";
-				}
-			}
+		if ( '' === $raw ) {
+			return;
 		}
 
-		$rules = isset( $settings['conditional_rules'] ) && is_array( $settings['conditional_rules'] ) ? $settings['conditional_rules'] : array();
-		foreach ( $rules as $rule ) {
-			if ( empty( $rule['enabled'] ) ) {
-				continue;
-			}
-			$rule_raw = trim( (string) ( $rule['header_code'] ?? '' ) );
-			if ( '' === $rule_raw ) {
-				continue;
-			}
-			if ( ! self::matches_url_conditions( 'include', (string) ( $rule['match'] ?? 'all' ), is_array( $rule['conditions'] ?? null ) ? $rule['conditions'] : array() ) ) {
-				continue;
-			}
-			$rule_id     = sanitize_html_class( (string) ( $rule['id'] ?? 'rule' ) );
-			$rule_output = self::prepare_output( $rule_raw, 'header', 'wcipc-cs-' . $rule_id );
-			if ( '' === $rule_output ) {
-				continue;
-			}
-			$rule_output = self::render_shortcodes_safely( $rule_output );
-			if ( '' === $rule_output || self::has_visual_html( $rule_output ) ) {
-				continue;
-			}
-			echo "\n<!-- FunnelCrafts Conditional Header Rule (" . esc_html( $rule_id ) . ") -->\n";
-			echo $rule_output . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html injection.
-			echo "<!-- /FunnelCrafts Conditional Header Rule -->\n";
+		$output = self::prepare_output( $raw, 'header' );
+		if ( '' === $output ) {
+			return;
 		}
+		$output = self::render_shortcodes_safely( $output );
+		if ( '' === $output ) {
+			return;
+		}
+
+		echo "\n<!-- FunnelCrafts Custom Header Scripts & CSS -->\n";
+		echo $output . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html injection.
+		echo "<!-- /FunnelCrafts Custom Header Scripts & CSS -->\n";
 	}
 
 	/**
-	 * Output custom scripts directly before closing `</body>` in site footer (global + matched conditional rules).
+	 * Output custom scripts directly before closing `</body>` in site footer.
 	 */
 	public function output_footer_code() {
 		$settings = self::get_settings();
@@ -892,43 +932,22 @@ class WCIPC_Custom_Scripts {
 		}
 
 		$raw = trim( (string) ( $settings['footer_code'] ?? '' ) );
-		if ( '' !== $raw && $this->should_inject_global_snippet( $settings ) ) {
-			$output = self::prepare_output( $raw, 'footer' );
-			if ( '' !== $output ) {
-				$output = self::render_shortcodes_safely( $output );
-				if ( '' !== $output ) {
-					echo "\n<!-- FunnelCrafts Custom Footer Scripts -->\n";
-					echo $output . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html injection.
-					echo "<!-- /FunnelCrafts Custom Footer Scripts -->\n";
-				}
-			}
+		if ( '' === $raw ) {
+			return;
 		}
 
-		$rules = isset( $settings['conditional_rules'] ) && is_array( $settings['conditional_rules'] ) ? $settings['conditional_rules'] : array();
-		foreach ( $rules as $rule ) {
-			if ( empty( $rule['enabled'] ) ) {
-				continue;
-			}
-			$rule_raw = trim( (string) ( $rule['footer_code'] ?? '' ) );
-			if ( '' === $rule_raw ) {
-				continue;
-			}
-			if ( ! self::matches_url_conditions( 'include', (string) ( $rule['match'] ?? 'all' ), is_array( $rule['conditions'] ?? null ) ? $rule['conditions'] : array() ) ) {
-				continue;
-			}
-			$rule_id     = sanitize_html_class( (string) ( $rule['id'] ?? 'rule' ) );
-			$rule_output = self::prepare_output( $rule_raw, 'footer', 'wcipc-cs-' . $rule_id );
-			if ( '' === $rule_output ) {
-				continue;
-			}
-			$rule_output = self::render_shortcodes_safely( $rule_output );
-			if ( '' === $rule_output ) {
-				continue;
-			}
-			echo "\n<!-- FunnelCrafts Conditional Footer Rule (" . esc_html( $rule_id ) . ") -->\n";
-			echo $rule_output . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html injection.
-			echo "<!-- /FunnelCrafts Conditional Footer Rule -->\n";
+		$output = self::prepare_output( $raw, 'footer' );
+		if ( '' === $output ) {
+			return;
 		}
+		$output = self::render_shortcodes_safely( $output );
+		if ( '' === $output ) {
+			return;
+		}
+
+		echo "\n<!-- FunnelCrafts Custom Footer Scripts -->\n";
+		echo $output . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html injection.
+		echo "<!-- /FunnelCrafts Custom Footer Scripts -->\n";
 	}
 
 	/**
@@ -964,24 +983,17 @@ class WCIPC_Custom_Scripts {
 
 		$posted = wp_unslash( $_POST );
 		$scope  = isset( $posted['wcipc_cs_scope'] ) ? sanitize_key( (string) $posted['wcipc_cs_scope'] ) : 'sitewide';
-		if ( ! in_array( $scope, array( 'sitewide', 'exclude_checkout', 'funnels_only', 'url_match', 'url_exclude' ), true ) ) {
+		if ( ! in_array( $scope, array( 'sitewide', 'exclude_checkout', 'funnels_only' ), true ) ) {
 			$scope = 'sitewide';
 		}
 
-		$cond_match = ( isset( $posted['wcipc_cs_condition_match'] ) && 'any' === $posted['wcipc_cs_condition_match'] ) ? 'any' : 'all';
-		$conditions = isset( $posted['wcipc_cs_conditions'] ) ? self::sanitize_url_conditions_array( $posted['wcipc_cs_conditions'] ) : array();
-		$cond_rules = isset( $posted['wcipc_cs_rules'] ) ? self::sanitize_conditional_rules( $posted['wcipc_cs_rules'] ) : array();
-
 		$clean = array(
-			'enabled'           => ! empty( $posted['wcipc_cs_enabled'] ),
-			'scope'             => $scope,
-			'exclude_admins'    => ! empty( $posted['wcipc_cs_exclude_admins'] ),
-			'condition_match'   => $cond_match,
-			'conditions'        => $conditions,
-			'header_code'       => isset( $posted['wcipc_cs_header_code'] ) ? self::clean_raw_code( $posted['wcipc_cs_header_code'] ) : '',
-			'footer_code'       => isset( $posted['wcipc_cs_footer_code'] ) ? self::clean_raw_code( $posted['wcipc_cs_footer_code'] ) : '',
-			'conditional_rules' => $cond_rules,
-			'updated_at'        => time(),
+			'enabled'        => ! empty( $posted['wcipc_cs_enabled'] ),
+			'scope'          => $scope,
+			'exclude_admins' => ! empty( $posted['wcipc_cs_exclude_admins'] ),
+			'header_code'    => isset( $posted['wcipc_cs_header_code'] ) ? self::clean_raw_code( $posted['wcipc_cs_header_code'] ) : '',
+			'footer_code'    => isset( $posted['wcipc_cs_footer_code'] ) ? self::clean_raw_code( $posted['wcipc_cs_footer_code'] ) : '',
+			'updated_at'     => time(),
 		);
 
 		update_option( self::OPTION_KEY, $clean, false );

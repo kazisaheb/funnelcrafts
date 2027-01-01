@@ -3927,6 +3927,7 @@ a.wcipc-chip:hover {
 
 /* Global Meta Pixel Studio & Topbar Icon Accent (v7.17.0) */
 .wcipc-nav-link--pixel svg { color: #1877f2; opacity: 0.94; }
+.wcipc-nav-link--checkout-scripts svg { color: #2563eb; opacity: 0.94; }
 
 .wcipc-gp-priority-strip {
 	display: grid;

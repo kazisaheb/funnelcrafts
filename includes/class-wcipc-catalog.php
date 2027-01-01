@@ -17,6 +17,7 @@ class WCIPC_Catalog {
 	private static $rendering_slider      = false;
 	private static $head_before_printed   = false;
 	private static $visual_before_printed = false;
+	private static $visual_after_printed  = false;
 	private static $after_printed         = false;
 
 	/**
@@ -102,13 +103,14 @@ class WCIPC_Catalog {
 			// Independent Blank Canvas Mode for Shop, Category & Catalog Direct Checkout pages.
 			'landing_canvas'          => false,
 			// Optional Header & Footer Scripts / Custom CSS for Shop, Category & Catalog Direct Checkout pages.
-			'scripts_enabled'         => true,
-			'scripts_exclude_admins'  => false,
-			'scripts_condition_mode'  => 'all',
-			'scripts_condition_match' => 'all',
-			'scripts_conditions'      => array(),
-			'header_code'             => '',
-			'footer_code'             => '',
+			'scripts_enabled'           => true,
+			'scripts_exclude_admins'    => false,
+			'scripts_condition_mode'    => 'all',
+			'scripts_condition_match'   => 'all',
+			'scripts_conditions'        => array(),
+			'scripts_conditional_rules' => array(),
+			'header_code'               => '',
+			'footer_code'               => '',
 			// Direct Checkout Button behavior.
 			'convert_to_direct'        => true,
 			'use_sp_checkout_thankyou' => true,
@@ -409,17 +411,25 @@ class WCIPC_Catalog {
 		$after_html        = '';
 		$cat_settings      = self::get_settings();
 		if ( ! $is_order_received && ! empty( $cat_settings['enabled'] ) && class_exists( 'WCIPC_Custom_Scripts' ) ) {
+			$before_parts = WCIPC_Custom_Scripts::get_section_output_parts( $cat_settings, 'before', 'wcipc-cat', 'header_code', 'footer_code', 'catalog' );
 			if ( ! self::$head_before_printed && ! self::$visual_before_printed ) {
-				$candidate_before = WCIPC_Custom_Scripts::render_section_snippet( $cat_settings, 'before', 'wcipc-cat', 'header_code', 'footer_code', 'catalog' );
-				if ( '' !== $candidate_before && ( did_action( 'wp_head' ) || WCIPC_Custom_Scripts::has_visual_html( $candidate_before ) ) ) {
-					$before_html                 = $candidate_before;
+				if ( '' !== $before_parts['all'] && ( did_action( 'wp_head' ) || '' !== $before_parts['visual'] ) ) {
+					$before_html                 = $before_parts['all'];
+					self::$head_before_printed   = true;
 					self::$visual_before_printed = true;
 				}
+			} elseif ( ! self::$visual_before_printed && '' !== $before_parts['visual'] ) {
+				$before_html                 = $before_parts['visual'];
+				self::$visual_before_printed = true;
 			}
-			$candidate_after = WCIPC_Custom_Scripts::render_section_snippet( $cat_settings, 'after', 'wcipc-cat', 'header_code', 'footer_code', 'catalog' );
-			if ( '' !== $candidate_after && WCIPC_Custom_Scripts::has_visual_html( $candidate_after ) ) {
-				$after_html          = $candidate_after;
-				self::$after_printed = true;
+
+			$after_parts = WCIPC_Custom_Scripts::get_section_output_parts( $cat_settings, 'after', 'wcipc-cat', 'header_code', 'footer_code', 'catalog' );
+			if ( '' !== $after_parts['visual'] ) {
+				$after_html                 = $after_parts['visual'];
+				self::$visual_after_printed = true;
+				if ( '' === $after_parts['head'] ) {
+					self::$after_printed = true;
+				}
 			}
 		}
 
@@ -1331,12 +1341,12 @@ class WCIPC_Catalog {
 		if ( ! $this->is_authorized() || ! self::is_catalog_script_context() || ! class_exists( 'WCIPC_Custom_Scripts' ) ) {
 			return;
 		}
-		$settings = self::get_settings();
-		$header   = WCIPC_Custom_Scripts::render_section_snippet( $settings, 'before', 'wcipc-cat', 'header_code', 'footer_code', 'catalog' );
-		if ( '' !== $header && ! WCIPC_Custom_Scripts::has_visual_html( $header ) ) {
+		$settings     = self::get_settings();
+		$before_parts = WCIPC_Custom_Scripts::get_section_output_parts( $settings, 'before', 'wcipc-cat', 'header_code', 'footer_code', 'catalog' );
+		if ( '' !== $before_parts['head'] ) {
 			self::$head_before_printed = true;
 			echo "\n<!-- FunnelCrafts Catalog & Category Header Scripts & Custom CSS -->\n";
-			echo $header . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html head injection.
+			echo $before_parts['head'] . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html head injection.
 			echo "<!-- /FunnelCrafts Catalog & Category Header Scripts & Custom CSS -->\n";
 		}
 	}
@@ -1345,15 +1355,15 @@ class WCIPC_Catalog {
 	 * Render visual HTML header block (e.g., promo banner `<section>`) before the shop/category product loop.
 	 */
 	public static function maybe_render_visual_header_html() {
-		if ( self::$head_before_printed || self::$visual_before_printed || ! self::is_catalog_script_context() || self::is_direct_checkout_page() || ! class_exists( 'WCIPC_Custom_Scripts' ) ) {
+		if ( self::$visual_before_printed || ! self::is_catalog_script_context() || self::is_direct_checkout_page() || ! class_exists( 'WCIPC_Custom_Scripts' ) ) {
 			return;
 		}
-		$settings = self::get_settings();
-		$header   = WCIPC_Custom_Scripts::render_section_snippet( $settings, 'before', 'wcipc-cat', 'header_code', 'footer_code', 'catalog' );
-		if ( '' !== $header && WCIPC_Custom_Scripts::has_visual_html( $header ) ) {
+		$settings     = self::get_settings();
+		$before_parts = WCIPC_Custom_Scripts::get_section_output_parts( $settings, 'before', 'wcipc-cat', 'header_code', 'footer_code', 'catalog' );
+		if ( '' !== $before_parts['visual'] ) {
 			self::$visual_before_printed = true;
 			echo "\n<!-- FunnelCrafts Catalog & Category Header Block -->\n";
-			echo '<div class="wcipc-offer-custom-block wcipc-cat-before-loop">' . $header . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html banner/CSS/JS injection.
+			echo '<div class="wcipc-offer-custom-block wcipc-cat-before-loop">' . $before_parts['visual'] . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html banner/CSS/JS injection.
 			echo "\n<!-- /FunnelCrafts Catalog & Category Header Block -->\n";
 		}
 	}
@@ -1362,15 +1372,15 @@ class WCIPC_Catalog {
 	 * Render visual HTML footer block after the shop/category product loop.
 	 */
 	public static function maybe_render_visual_footer_html() {
-		if ( self::$after_printed || ! self::is_catalog_script_context() || self::is_direct_checkout_page() || ! class_exists( 'WCIPC_Custom_Scripts' ) ) {
+		if ( self::$after_printed || self::$visual_after_printed || ! self::is_catalog_script_context() || self::is_direct_checkout_page() || ! class_exists( 'WCIPC_Custom_Scripts' ) ) {
 			return;
 		}
-		$settings = self::get_settings();
-		$footer   = WCIPC_Custom_Scripts::render_section_snippet( $settings, 'after', 'wcipc-cat', 'header_code', 'footer_code', 'catalog' );
-		if ( '' !== $footer && WCIPC_Custom_Scripts::has_visual_html( $footer ) ) {
-			self::$after_printed = true;
+		$settings    = self::get_settings();
+		$after_parts = WCIPC_Custom_Scripts::get_section_output_parts( $settings, 'after', 'wcipc-cat', 'header_code', 'footer_code', 'catalog' );
+		if ( '' !== $after_parts['visual'] ) {
+			self::$visual_after_printed = true;
 			echo "\n<!-- FunnelCrafts Catalog & Category Footer Block -->\n";
-			echo '<div class="wcipc-offer-custom-block wcipc-cat-after-loop">' . $footer . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html footer block/CSS/JS injection.
+			echo '<div class="wcipc-offer-custom-block wcipc-cat-after-loop">' . $after_parts['visual'] . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html footer block/CSS/JS injection.
 			echo "\n<!-- /FunnelCrafts Catalog & Category Footer Block -->\n";
 		}
 	}
@@ -1414,8 +1424,9 @@ class WCIPC_Catalog {
 		if ( ! $this->is_authorized() || self::$after_printed || ! self::is_catalog_script_context() || ! class_exists( 'WCIPC_Custom_Scripts' ) ) {
 			return;
 		}
-		$settings = self::get_settings();
-		$footer   = WCIPC_Custom_Scripts::render_section_snippet( $settings, 'after', 'wcipc-cat', 'header_code', 'footer_code', 'catalog' );
+		$settings    = self::get_settings();
+		$after_parts = WCIPC_Custom_Scripts::get_section_output_parts( $settings, 'after', 'wcipc-cat', 'header_code', 'footer_code', 'catalog' );
+		$footer      = self::$visual_after_printed ? $after_parts['head'] : $after_parts['all'];
 		if ( '' === $footer ) {
 			return;
 		}
@@ -1830,12 +1841,15 @@ class WCIPC_Catalog {
 			'grid_columns_desktop'    => $cols_desktop,
 			'grid_columns_mobile'     => $cols_mobile,
 			'landing_canvas'          => ! empty( $posted['wcipc_cat_landing_canvas'] ),
-			'scripts_enabled'         => $can_edit_scripts ? ! empty( $posted['wcipc_cat_scripts_enabled'] ) : ! empty( $existing['scripts_enabled'] ),
-			'scripts_exclude_admins'  => $can_edit_scripts ? ! empty( $posted['wcipc_cat_scripts_exclude_admins'] ) : ! empty( $existing['scripts_exclude_admins'] ),
-			'scripts_condition_mode'  => $url_conds['scripts_condition_mode'],
-			'scripts_condition_match' => $url_conds['scripts_condition_match'],
-			'scripts_conditions'      => $url_conds['scripts_conditions'],
-			'header_code'             => $can_edit_scripts && isset( $posted['wcipc_cat_header_code'] )
+			'scripts_enabled'           => $can_edit_scripts ? ! empty( $posted['wcipc_cat_scripts_enabled'] ) : ! empty( $existing['scripts_enabled'] ),
+			'scripts_exclude_admins'    => $can_edit_scripts ? ! empty( $posted['wcipc_cat_scripts_exclude_admins'] ) : ! empty( $existing['scripts_exclude_admins'] ),
+			'scripts_condition_mode'    => $url_conds['scripts_condition_mode'],
+			'scripts_condition_match'   => $url_conds['scripts_condition_match'],
+			'scripts_conditions'        => $url_conds['scripts_conditions'],
+			'scripts_conditional_rules' => $can_edit_scripts && class_exists( 'WCIPC_Custom_Scripts' )
+				? WCIPC_Custom_Scripts::sanitize_conditional_rules( $posted['wcipc_cat_scripts_rules'] ?? array(), $max_code_bytes )
+				: ( is_array( $existing['scripts_conditional_rules'] ?? null ) ? $existing['scripts_conditional_rules'] : array() ),
+			'header_code'               => $can_edit_scripts && isset( $posted['wcipc_cat_header_code'] )
 				? WCIPC_Custom_Scripts::clean_raw_code( $posted['wcipc_cat_header_code'], $max_code_bytes )
 				: (string) ( $existing['header_code'] ?? '' ),
 			'footer_code'             => $can_edit_scripts && isset( $posted['wcipc_cat_footer_code'] )

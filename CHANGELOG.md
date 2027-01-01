@@ -1,5 +1,8 @@
 # FunnelCrafts Changelog
 
+## 1.5.5
+- Removed URL conditional rules from Header & Footer Scripts (restored to v1.5.3 behavior) and added Before & After Checkout Form conditional script injection (based on Page Path or Full URL Contains/Equals/Starts With/Ends With/Wildcard rules) across Standard WooCommerce Checkout (/checkout/ via Checkout Scripts), Offer Funnels (Tab 8), Product Page Direct Checkout, and Catalog Customizer.
+
 ## 1.5.4
 - Added conditional scripts injection based on Page Path or Full URL (Contains, Does Not Contain, Equals, Does Not Equal, Starts With, Ends With, Wildcard) with AND/OR condition matching and multi-rule Header & Footer Conditional Script Rules across Header & Footer Scripts, Offer Funnels, Product Page Direct Checkout, and Catalog Customizer.
 

@@ -406,13 +406,14 @@ class WCIPC_Offers {
 			'landing_canvas'         => false,
 			'checkout_max_width'     => '960',
 			'checkout_form_id'       => '',
-			'scripts_enabled'         => true,
-			'scripts_exclude_admins'  => false,
-			'scripts_condition_mode'  => 'all',
-			'scripts_condition_match' => 'all',
-			'scripts_conditions'      => array(),
-			'before_checkout_code'    => '',
-			'after_checkout_code'     => '',
+			'scripts_enabled'           => true,
+			'scripts_exclude_admins'    => false,
+			'scripts_condition_mode'    => 'all',
+			'scripts_condition_match'   => 'all',
+			'scripts_conditions'        => array(),
+			'scripts_conditional_rules' => array(),
+			'before_checkout_code'      => '',
+			'after_checkout_code'       => '',
 			'updated_at'             => 0,
 		);
 	}
@@ -465,10 +466,13 @@ class WCIPC_Offers {
 		$merged['scripts_exclude_admins']  = ! empty( $merged['scripts_exclude_admins'] );
 		$merged['scripts_condition_mode']  = ( isset( $merged['scripts_condition_mode'] ) && in_array( $merged['scripts_condition_mode'], array( 'all', 'include', 'exclude' ), true ) ) ? $merged['scripts_condition_mode'] : 'all';
 		$merged['scripts_condition_match'] = ( isset( $merged['scripts_condition_match'] ) && 'any' === $merged['scripts_condition_match'] ) ? 'any' : 'all';
-		$merged['scripts_conditions']      = class_exists( 'WCIPC_Custom_Scripts' )
+		$merged['scripts_conditions']        = class_exists( 'WCIPC_Custom_Scripts' )
 			? WCIPC_Custom_Scripts::sanitize_url_conditions_array( $merged['scripts_conditions'] ?? array() )
 			: ( is_array( $merged['scripts_conditions'] ?? null ) ? $merged['scripts_conditions'] : array() );
-		$merged['before_checkout_code']    = (string) ( $merged['before_checkout_code'] ?? '' );
+		$merged['scripts_conditional_rules'] = class_exists( 'WCIPC_Custom_Scripts' )
+			? WCIPC_Custom_Scripts::sanitize_conditional_rules( $merged['scripts_conditional_rules'] ?? array(), WCIPC_Custom_Scripts::MAX_OFFER_CODE_BYTES )
+			: ( is_array( $merged['scripts_conditional_rules'] ?? null ) ? $merged['scripts_conditional_rules'] : array() );
+		$merged['before_checkout_code']      = (string) ( $merged['before_checkout_code'] ?? '' );
 		$merged['after_checkout_code']     = (string) ( $merged['after_checkout_code'] ?? '' );
 
 		if ( class_exists( 'WCIPC_Checkout_Customizer' ) ) {
@@ -675,6 +679,12 @@ class WCIPC_Offers {
 		$scripts_conditions = class_exists( 'WCIPC_Custom_Scripts' )
 			? WCIPC_Custom_Scripts::sanitize_url_conditions_array( $raw_cond_rows )
 			: ( is_array( $raw_cond_rows ) ? $raw_cond_rows : array() );
+		$raw_cond_rules = array_key_exists( 'scripts_conditional_rules', $data )
+			? $data['scripts_conditional_rules']
+			: ( $offers[ $id ]['scripts_conditional_rules'] ?? array() );
+		$scripts_conditional_rules = class_exists( 'WCIPC_Custom_Scripts' )
+			? WCIPC_Custom_Scripts::sanitize_conditional_rules( $raw_cond_rules, $max_code_bytes )
+			: ( is_array( $raw_cond_rules ) ? $raw_cond_rules : array() );
 		$before_checkout_code   = array_key_exists( 'before_checkout_code', $data )
 			? ( class_exists( 'WCIPC_Custom_Scripts' ) ? WCIPC_Custom_Scripts::clean_raw_code( $data['before_checkout_code'], $max_code_bytes ) : trim( str_replace( "\0", '', (string) $data['before_checkout_code'] ) ) )
 			: (string) ( $offers[ $id ]['before_checkout_code'] ?? '' );
@@ -723,13 +733,14 @@ class WCIPC_Offers {
 			'landing_canvas'         => $landing_canvas,
 			'checkout_max_width'     => $checkout_max_width,
 			'checkout_form_id'       => $checkout_form_id,
-			'scripts_enabled'         => $scripts_enabled,
-			'scripts_exclude_admins'  => $scripts_exclude_admins,
-			'scripts_condition_mode'  => $scripts_condition_mode,
-			'scripts_condition_match' => $scripts_condition_match,
-			'scripts_conditions'      => $scripts_conditions,
-			'before_checkout_code'    => $before_checkout_code,
-			'after_checkout_code'     => $after_checkout_code,
+			'scripts_enabled'           => $scripts_enabled,
+			'scripts_exclude_admins'    => $scripts_exclude_admins,
+			'scripts_condition_mode'    => $scripts_condition_mode,
+			'scripts_condition_match'   => $scripts_condition_match,
+			'scripts_conditions'        => $scripts_conditions,
+			'scripts_conditional_rules' => $scripts_conditional_rules,
+			'before_checkout_code'      => $before_checkout_code,
+			'after_checkout_code'       => $after_checkout_code,
 			'updated_at'             => time(),
 		);
 

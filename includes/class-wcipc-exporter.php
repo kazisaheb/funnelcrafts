@@ -1090,6 +1090,19 @@ class WCIPC_Exporter {
 		if ( ! empty( $payload['offer']['after_checkout_code'] ) ) {
 			$scan_node( (string) $payload['offer']['after_checkout_code'] );
 		}
+		if ( ! empty( $payload['offer']['scripts_conditional_rules'] ) && is_array( $payload['offer']['scripts_conditional_rules'] ) ) {
+			foreach ( $payload['offer']['scripts_conditional_rules'] as $c_rule ) {
+				if ( ! is_array( $c_rule ) ) {
+					continue;
+				}
+				if ( ! empty( $c_rule['before_code'] ) ) {
+					$scan_node( (string) $c_rule['before_code'] );
+				}
+				if ( ! empty( $c_rule['after_code'] ) ) {
+					$scan_node( (string) $c_rule['after_code'] );
+				}
+			}
+		}
 
 		return array_values( $queue );
 	}
@@ -1705,6 +1718,23 @@ class WCIPC_Exporter {
 						$rewritten = self::strip_unsafe_html( $rewritten );
 					}
 					$saved_offer[ $code_key ] = $rewritten;
+				}
+			}
+
+			if ( ! empty( $saved_offer['scripts_conditional_rules'] ) && is_array( $saved_offer['scripts_conditional_rules'] ) ) {
+				foreach ( $saved_offer['scripts_conditional_rules'] as $r_i => $c_rule ) {
+					if ( ! is_array( $c_rule ) ) {
+						continue;
+					}
+					foreach ( array( 'before_code', 'after_code' ) as $rk ) {
+						if ( '' !== (string) ( $c_rule[ $rk ] ?? '' ) ) {
+							$rewritten = $this->rewrite_text_references( (string) $c_rule[ $rk ], $new_offer_id, $old_offer_id, $import_images, $source_site, $url_remap, $slider_id_map );
+							if ( ! current_user_can( 'unfiltered_html' ) ) {
+								$rewritten = self::strip_unsafe_html( $rewritten );
+							}
+							$saved_offer['scripts_conditional_rules'][ $r_i ][ $rk ] = $rewritten;
+						}
+					}
 				}
 			}
 

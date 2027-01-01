@@ -17,9 +17,10 @@ class WCIPC_Single_Product {
 	private static $current_var_id     = 0;
 	private static $current_qty         = 1;
 	private static $is_catalog_direct   = false;
-	private static $rendered_on_page    = false;
-	private static $head_before_printed = false;
-	private static $after_printed       = false;
+	private static $rendered_on_page      = false;
+	private static $head_before_printed   = false;
+	private static $visual_after_printed  = false;
+	private static $after_printed         = false;
 
 	/**
 	 * @var WCIPC_License
@@ -204,13 +205,14 @@ class WCIPC_Single_Product {
 			'show_qty_control'        => true,
 			'simplify_order_review'   => true,
 			// Optional Before & After Scripts / Custom CSS for Product Pages.
-			'scripts_enabled'         => true,
-			'scripts_exclude_admins'  => false,
-			'scripts_condition_mode'  => 'all',
-			'scripts_condition_match' => 'all',
-			'scripts_conditions'      => array(),
-			'before_checkout_code'    => '',
-			'after_checkout_code'     => '',
+			'scripts_enabled'           => true,
+			'scripts_exclude_admins'    => false,
+			'scripts_condition_mode'    => 'all',
+			'scripts_condition_match'   => 'all',
+			'scripts_conditions'        => array(),
+			'scripts_conditional_rules' => array(),
+			'before_checkout_code'      => '',
+			'after_checkout_code'       => '',
 			// Customizable form heading, rearrangeable billing fields & product-specific additional fields.
 			'form_heading'            => 'অর্ডার করতে নিচের ফর্মটি পূরণ করুন (Direct Order)',
 			'billing_fields'          => self::get_default_billing_fields(),
@@ -998,17 +1000,23 @@ class WCIPC_Single_Product {
 		$before_html       = '';
 		$after_html        = '';
 		if ( ! $is_order_received && class_exists( 'WCIPC_Custom_Scripts' ) ) {
+			$before_parts = WCIPC_Custom_Scripts::get_section_output_parts( $settings, 'before', 'wcipc-sp', 'before_checkout_code', 'after_checkout_code', 'single_product' );
 			if ( ! self::$head_before_printed ) {
-				$candidate_before = WCIPC_Custom_Scripts::render_section_snippet( $settings, 'before', 'wcipc-sp', 'before_checkout_code', 'after_checkout_code', 'single_product' );
-				if ( '' !== $candidate_before && ( did_action( 'wp_head' ) || WCIPC_Custom_Scripts::has_visual_html( $candidate_before ) ) ) {
-					$before_html               = $candidate_before;
+				if ( '' !== $before_parts['all'] && ( did_action( 'wp_head' ) || '' !== $before_parts['visual'] ) ) {
+					$before_html               = $before_parts['all'];
 					self::$head_before_printed = true;
 				}
+			} elseif ( '' !== $before_parts['visual'] ) {
+				$before_html = $before_parts['visual'];
 			}
-			$candidate_after = WCIPC_Custom_Scripts::render_section_snippet( $settings, 'after', 'wcipc-sp', 'before_checkout_code', 'after_checkout_code', 'single_product' );
-			if ( '' !== $candidate_after && WCIPC_Custom_Scripts::has_visual_html( $candidate_after ) ) {
-				$after_html          = $candidate_after;
-				self::$after_printed = true;
+
+			$after_parts = WCIPC_Custom_Scripts::get_section_output_parts( $settings, 'after', 'wcipc-sp', 'before_checkout_code', 'after_checkout_code', 'single_product' );
+			if ( '' !== $after_parts['visual'] ) {
+				$after_html                 = $after_parts['visual'];
+				self::$visual_after_printed = true;
+				if ( '' === $after_parts['head'] ) {
+					self::$after_printed = true;
+				}
 			}
 		}
 
@@ -1506,12 +1514,12 @@ class WCIPC_Single_Product {
 		endif;
 
 		if ( ! self::$head_before_printed && class_exists( 'WCIPC_Custom_Scripts' ) && ! ( function_exists( 'is_order_received_page' ) && is_order_received_page() ) ) {
-			$settings    = self::get_settings();
-			$before_html = WCIPC_Custom_Scripts::render_section_snippet( $settings, 'before', 'wcipc-sp', 'before_checkout_code', 'after_checkout_code', 'single_product' );
-			if ( '' !== $before_html && ! WCIPC_Custom_Scripts::has_visual_html( $before_html ) ) {
+			$settings     = self::get_settings();
+			$before_parts = WCIPC_Custom_Scripts::get_section_output_parts( $settings, 'before', 'wcipc-sp', 'before_checkout_code', 'after_checkout_code', 'single_product' );
+			if ( '' !== $before_parts['head'] ) {
 				self::$head_before_printed = true;
 				echo "\n<!-- FunnelCrafts Product Checkout Header Scripts & Custom CSS -->\n";
-				echo $before_html . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html head injection.
+				echo $before_parts['head'] . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentionally raw admin-only unfiltered_html head injection.
 				echo "<!-- /FunnelCrafts Product Checkout Header Scripts & Custom CSS -->\n";
 			}
 		}
@@ -1530,8 +1538,9 @@ class WCIPC_Single_Product {
 		if ( ! class_exists( 'WCIPC_Custom_Scripts' ) ) {
 			return;
 		}
-		$settings   = self::get_settings();
-		$after_html = WCIPC_Custom_Scripts::render_section_snippet( $settings, 'after', 'wcipc-sp', 'before_checkout_code', 'after_checkout_code', 'single_product' );
+		$settings    = self::get_settings();
+		$after_parts = WCIPC_Custom_Scripts::get_section_output_parts( $settings, 'after', 'wcipc-sp', 'before_checkout_code', 'after_checkout_code', 'single_product' );
+		$after_html  = self::$visual_after_printed ? $after_parts['head'] : $after_parts['all'];
 		if ( '' === $after_html ) {
 			return;
 		}
@@ -2009,12 +2018,15 @@ class WCIPC_Single_Product {
 			'show_product_bar'        => ! empty( $posted['wcipc_sp_show_product_bar'] ),
 			'show_qty_control'        => ! empty( $posted['wcipc_sp_show_qty'] ),
 			'simplify_order_review'   => ! empty( $posted['wcipc_sp_simplify_order'] ),
-			'scripts_enabled'         => $can_edit_scripts ? ! empty( $posted['wcipc_sp_scripts_enabled'] ) : ! empty( $existing_sp['scripts_enabled'] ),
-			'scripts_exclude_admins'  => $can_edit_scripts ? ! empty( $posted['wcipc_sp_scripts_exclude_admins'] ) : ! empty( $existing_sp['scripts_exclude_admins'] ),
-			'scripts_condition_mode'  => $url_conds['scripts_condition_mode'],
-			'scripts_condition_match' => $url_conds['scripts_condition_match'],
-			'scripts_conditions'      => $url_conds['scripts_conditions'],
-			'before_checkout_code'    => $can_edit_scripts && isset( $posted['wcipc_sp_before_checkout_code'] )
+			'scripts_enabled'           => $can_edit_scripts ? ! empty( $posted['wcipc_sp_scripts_enabled'] ) : ! empty( $existing_sp['scripts_enabled'] ),
+			'scripts_exclude_admins'    => $can_edit_scripts ? ! empty( $posted['wcipc_sp_scripts_exclude_admins'] ) : ! empty( $existing_sp['scripts_exclude_admins'] ),
+			'scripts_condition_mode'    => $url_conds['scripts_condition_mode'],
+			'scripts_condition_match'   => $url_conds['scripts_condition_match'],
+			'scripts_conditions'        => $url_conds['scripts_conditions'],
+			'scripts_conditional_rules' => $can_edit_scripts && class_exists( 'WCIPC_Custom_Scripts' )
+				? WCIPC_Custom_Scripts::sanitize_conditional_rules( $posted['wcipc_sp_scripts_rules'] ?? array(), $max_code_bytes )
+				: ( is_array( $existing_sp['scripts_conditional_rules'] ?? null ) ? $existing_sp['scripts_conditional_rules'] : array() ),
+			'before_checkout_code'      => $can_edit_scripts && isset( $posted['wcipc_sp_before_checkout_code'] )
 				? WCIPC_Custom_Scripts::clean_raw_code( $posted['wcipc_sp_before_checkout_code'], $max_code_bytes )
 				: (string) ( $existing_sp['before_checkout_code'] ?? '' ),
 			'after_checkout_code'    => $can_edit_scripts && isset( $posted['wcipc_sp_after_checkout_code'] )

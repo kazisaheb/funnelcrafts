@@ -54,7 +54,7 @@ class WCIPC_Admin {
 			return $submenu_file;
 		}
 		$view = isset( $_GET['view'] ) ? sanitize_key( wp_unslash( $_GET['view'] ) ) : '';
-		if ( in_array( $view, array( 'sliders', 'product_checkout', 'catalog', 'incomplete_orders', 'meta_pixel', 'custom_scripts', 'protection' ), true ) ) {
+		if ( in_array( $view, array( 'sliders', 'product_checkout', 'catalog', 'incomplete_orders', 'meta_pixel', 'checkout_scripts', 'custom_scripts', 'protection' ), true ) ) {
 			return 'wc-instant-checkout&view=' . $view;
 		}
 		return 'wc-instant-checkout';
@@ -138,6 +138,15 @@ class WCIPC_Admin {
 
 		add_submenu_page(
 			'wc-instant-checkout',
+			__( 'Checkout Form Scripts', 'funnelcrafts' ),
+			self::format_submenu_label( 'checkout_scripts', __( 'Checkout Scripts', 'funnelcrafts' ) ),
+			'manage_woocommerce',
+			'wc-instant-checkout&view=checkout_scripts',
+			array( $this, 'render_settings_page' )
+		);
+
+		add_submenu_page(
+			'wc-instant-checkout',
 			__( 'Header & Footer Scripts', 'funnelcrafts' ),
 			self::format_submenu_label( 'scripts', __( 'Header & Footer', 'funnelcrafts' ) ),
 			'manage_woocommerce',
@@ -173,6 +182,7 @@ class WCIPC_Admin {
 			. '#adminmenu #toplevel_page_wc-instant-checkout .wcipc-sub-ico--incomplete{background-color:rgba(244,63,94,.22);box-shadow:inset 0 0 0 1px rgba(251,113,133,.35);background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23fb7185%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%229%22%20cy%3D%2220%22%20r%3D%221.4%22%20fill%3D%22%23fb7185%22%2F%3E%3Ccircle%20cx%3D%2219%22%20cy%3D%2220%22%20r%3D%221.4%22%20fill%3D%22%23fb7185%22%2F%3E%3Cpath%20d%3D%22M1%202h3.5l2.4%2011.8a2%202%200%200%200%202%201.6h8.9a2%202%200%200%200%202-1.5L22%206H6%22%20fill%3D%22rgba%28251%2C113%2C133%2C0.16%29%22%2F%3E%3C%2Fsvg%3E");}'
 			. '#adminmenu #toplevel_page_wc-instant-checkout .wcipc-sub-ico--pixel{background-color:rgba(24,119,242,.22);box-shadow:inset 0 0 0 1px rgba(96,165,250,.40);background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2360a5fa%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M18.178%208c5.096%200%205.096%208%200%208-5.095%200-7.133-8-12.739-8-4.585%200-4.585%208%200%208%205.606%200%207.644-8%2012.74-8z%22%20fill%3D%22rgba%2896%2C165%2C250%2C0.22%29%22%2F%3E%3C%2Fsvg%3E");}'
 			. '#adminmenu #toplevel_page_wc-instant-checkout .wcipc-sub-ico--scripts{background-color:rgba(20,184,166,.22);box-shadow:inset 0 0 0 1px rgba(45,212,191,.38);background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%232dd4bf%22%20stroke-width%3D%222.3%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%2216%2018%2022%2012%2016%206%22%2F%3E%3Cpolyline%20points%3D%228%206%202%2012%208%2018%22%2F%3E%3C%2Fsvg%3E");}'
+			. '#adminmenu #toplevel_page_wc-instant-checkout .wcipc-sub-ico--checkout_scripts{background-color:rgba(37,99,235,.22);box-shadow:inset 0 0 0 1px rgba(96,165,250,.4);background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2360a5fa%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%223%22%20y%3D%224%22%20width%3D%2218%22%20height%3D%2216%22%20rx%3D%222%22%2F%3E%3Cpolyline%20points%3D%229%2010%207%2012%209%2014%22%2F%3E%3Cpolyline%20points%3D%2215%2010%2017%2012%2015%2014%22%2F%3E%3C%2Fsvg%3E");}'
 			. '#adminmenu #toplevel_page_wc-instant-checkout .wcipc-sub-ico--protection{background-color:rgba(139,92,246,.22);box-shadow:inset 0 0 0 1px rgba(167,139,250,.35);background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22rgba%28167%2C139%2C250%2C0.22%29%22%20stroke%3D%22%23a78bfa%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M12%2022s8-4%208-10V5l-8-3-8%203v7c0%206%208%2010%208%2010z%22%2F%3E%3Cpolyline%20points%3D%229%2012%2011.2%2014.2%2015.5%209.8%22%20stroke%3D%22%23ddd6fe%22%20stroke-width%3D%222.2%22%20fill%3D%22none%22%2F%3E%3C%2Fsvg%3E");}'
 			. '#adminmenu #toplevel_page_wc-instant-checkout .wcipc-sub-badge{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 5px;border-radius:999px;background:rgba(244,63,94,.88);color:#ffffff;font-size:10px;font-weight:700;line-height:1;flex-shrink:0;}'
 			. '#adminmenu #toplevel_page_wc-instant-checkout .wcipc-sub-ico--sliders{background-color:rgba(99,102,241,.24);box-shadow:inset 0 0 0 1px rgba(129,140,248,.42);background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22rgba%28129%2C140%2C248%2C0.22%29%22%20stroke%3D%22%23818cf8%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%222%22%20y%3D%224%22%20width%3D%2220%22%20height%3D%2216%22%20rx%3D%223%22%2F%3E%3Cpolyline%20points%3D%229%2010%207%2012%209%2014%22%2F%3E%3Cpolyline%20points%3D%2215%2010%2017%2012%2015%2014%22%2F%3E%3C%2Fsvg%3E");}'
@@ -203,7 +213,7 @@ class WCIPC_Admin {
 		$code_editor_settings = false;
 		$cur_view             = isset( $_GET['view'] ) ? sanitize_key( wp_unslash( $_GET['view'] ) ) : '';
 		$is_offer_editor_req  = ( '' === $cur_view && ( isset( $_GET['edit_offer'] ) || isset( $_GET['new_offer'] ) ) );
-		if ( ( in_array( $cur_view, array( 'custom_scripts', 'product_checkout', 'catalog' ), true ) || $is_offer_editor_req ) && function_exists( 'wp_enqueue_code_editor' ) ) {
+		if ( ( in_array( $cur_view, array( 'custom_scripts', 'checkout_scripts', 'product_checkout', 'catalog' ), true ) || $is_offer_editor_req ) && function_exists( 'wp_enqueue_code_editor' ) ) {
 			$code_editor_settings = wp_enqueue_code_editor(
 				array(
 					'type'       => 'text/html',
@@ -462,14 +472,17 @@ class WCIPC_Admin {
 		$save_payload['checkout_form_id']   = WCIPC_Offers::sanitize_checkout_form_id( $posted['wcipc_checkout_form_id'] ?? '' );
 
 		if ( class_exists( 'WCIPC_Custom_Scripts' ) && WCIPC_Custom_Scripts::current_user_can_edit() ) {
-			$save_payload['scripts_enabled']        = ! empty( $posted['wcipc_offer_scripts_enabled'] );
-			$save_payload['scripts_exclude_admins'] = ! empty( $posted['wcipc_offer_scripts_exclude_admins'] );
-			$offer_url_conds                         = WCIPC_Custom_Scripts::sanitize_posted_url_conditions( $posted, 'wcipc_offer_scripts_' );
-			$save_payload['scripts_condition_mode']  = $offer_url_conds['scripts_condition_mode'];
-			$save_payload['scripts_condition_match'] = $offer_url_conds['scripts_condition_match'];
-			$save_payload['scripts_conditions']      = $offer_url_conds['scripts_conditions'];
-			$save_payload['before_checkout_code']    = isset( $posted['wcipc_before_checkout_code'] ) ? (string) $posted['wcipc_before_checkout_code'] : '';
-			$save_payload['after_checkout_code']     = isset( $posted['wcipc_after_checkout_code'] ) ? (string) $posted['wcipc_after_checkout_code'] : '';
+			$save_payload['scripts_enabled']           = ! empty( $posted['wcipc_offer_scripts_enabled'] );
+			$save_payload['scripts_exclude_admins']    = ! empty( $posted['wcipc_offer_scripts_exclude_admins'] );
+			$offer_url_conds                            = WCIPC_Custom_Scripts::sanitize_posted_url_conditions( $posted, 'wcipc_offer_scripts_' );
+			$save_payload['scripts_condition_mode']     = $offer_url_conds['scripts_condition_mode'];
+			$save_payload['scripts_condition_match']    = $offer_url_conds['scripts_condition_match'];
+			$save_payload['scripts_conditions']         = $offer_url_conds['scripts_conditions'];
+			$save_payload['scripts_conditional_rules']  = isset( $posted['wcipc_offer_scripts_rules'] ) && is_array( $posted['wcipc_offer_scripts_rules'] )
+				? $posted['wcipc_offer_scripts_rules']
+				: array();
+			$save_payload['before_checkout_code']       = isset( $posted['wcipc_before_checkout_code'] ) ? (string) $posted['wcipc_before_checkout_code'] : '';
+			$save_payload['after_checkout_code']        = isset( $posted['wcipc_after_checkout_code'] ) ? (string) $posted['wcipc_after_checkout_code'] : '';
 		}
 
 		$saved_id = WCIPC_Offers::save( $save_payload );
@@ -1046,23 +1059,28 @@ class WCIPC_Admin {
 	}
 
 	/**
-	 * Render a collapsible Conditional Page Path / URL Script Rule card for Global Header & Footer Scripts.
+	 * Render a collapsible Conditional Page Path / URL Script Rule card for any Checkout Form injector.
 	 *
 	 * @param string|int $rule_idx    Numeric index or `'__RULE_IDX__'` template token.
 	 * @param array      $rule        Saved rule payload.
-	 * @param bool       $can_edit    Whether user holds `unfiltered_html`.
+	 * @param array      $opts        Context options (`rules_name`, `id_prefix`, `can_edit`, labels, placeholders).
 	 * @param bool       $is_template Whether rendering inside `<template>`.
 	 */
-	private function render_cs_conditional_rule_card( $rule_idx, array $rule, $can_edit, $is_template = false ) {
+	private function render_checkout_conditional_rule_card( $rule_idx, array $rule, array $opts, $is_template = false ) {
+		$rules_name  = (string) ( $opts['rules_name'] ?? 'wcipc_cond_rules' );
+		$id_prefix   = sanitize_html_class( (string) ( $opts['id_prefix'] ?? 'wcipc_cond_rule' ) );
+		$can_edit    = array_key_exists( 'can_edit', $opts ) ? ! empty( $opts['can_edit'] ) : true;
+		$max_kb      = max( 1, intval( $opts['max_kb'] ?? 200 ) );
+		$lang_label  = (string) ( $opts['lang_label'] ?? 'HTML / Shortcode / CSS / JS' );
 		$rule_uid    = $is_template ? '__RULE_UID__' : sanitize_html_class( (string) ( $rule['id'] ?? ( 'rule_' . ( intval( $rule_idx ) + 1 ) ) ) . '_' . intval( $rule_idx ) );
 		$rule_id     = $is_template ? 'rule___RULE_UID__' : (string) ( $rule['id'] ?? ( 'rule_' . ( intval( $rule_idx ) + 1 ) ) );
-		$prefix      = 'wcipc_cs_rules[' . $rule_idx . ']';
+		$prefix      = $rules_name . '[' . $rule_idx . ']';
 		$label       = isset( $rule['label'] ) ? (string) $rule['label'] : '';
 		$enabled     = array_key_exists( 'enabled', $rule ) ? ! empty( $rule['enabled'] ) : true;
 		$match       = ( isset( $rule['match'] ) && 'any' === $rule['match'] ) ? 'any' : 'all';
 		$conditions  = isset( $rule['conditions'] ) && is_array( $rule['conditions'] ) ? $rule['conditions'] : array();
-		$header_code = (string) ( $rule['header_code'] ?? '' );
-		$footer_code = (string) ( $rule['footer_code'] ?? '' );
+		$before_code = (string) ( $rule['before_code'] ?? $rule['header_code'] ?? '' );
+		$after_code  = (string) ( $rule['after_code'] ?? $rule['footer_code'] ?? '' );
 
 		$cond_count = 0;
 		$first_cond = null;
@@ -1091,14 +1109,14 @@ class WCIPC_Admin {
 			$is_ph         = true;
 		}
 
-		$has_hdr    = ( '' !== trim( $header_code ) );
-		$has_ftr    = ( '' !== trim( $footer_code ) );
+		$has_before = ( '' !== trim( $before_code ) );
+		$has_after  = ( '' !== trim( $after_code ) );
 		$code_parts = array();
-		if ( $has_hdr ) {
-			$code_parts[] = __( 'Header', 'funnelcrafts' );
+		if ( $has_before ) {
+			$code_parts[] = __( 'Before Checkout', 'funnelcrafts' );
 		}
-		if ( $has_ftr ) {
-			$code_parts[] = __( 'Footer', 'funnelcrafts' );
+		if ( $has_after ) {
+			$code_parts[] = __( 'After Checkout', 'funnelcrafts' );
 		}
 		$cond_label = sprintf(
 			/* translators: %d: number of URL/path conditions */
@@ -1106,12 +1124,27 @@ class WCIPC_Admin {
 			$cond_count
 		);
 		$status_txt = $cond_label . ' · ' . ( ! empty( $code_parts ) ? implode( ' + ', $code_parts ) : __( 'Empty', 'funnelcrafts' ) );
-		$body_id    = 'wcipc_cs_rule_body_' . $rule_uid;
+		$body_id    = $id_prefix . '_body_' . $rule_uid;
+
+		$before_heading     = (string) ( $opts['before_heading'] ?? __( '2. Before Checkout Form — Scripts & Custom CSS', 'funnelcrafts' ) );
+		$before_hook_pill   = (string) ( $opts['before_hook_pill'] ?? __( 'Before Form', 'funnelcrafts' ) );
+		$before_status_hook = (string) ( $opts['before_status_hook'] ?? 'before_checkout (conditional)' );
+		$before_snippets    = isset( $opts['before_snippets'] ) && is_array( $opts['before_snippets'] ) ? $opts['before_snippets'] : array( 'style', 'script', 'section' );
+		$before_placeholder = (string) ( $opts['before_placeholder'] ?? "<!-- Runs before the checkout form only when this rule's Page Path / URL conditions match -->" );
+
+		$after_heading     = (string) ( $opts['after_heading'] ?? __( '3. After Checkout Form — Scripts & Custom CSS', 'funnelcrafts' ) );
+		$after_hook_pill   = (string) ( $opts['after_hook_pill'] ?? __( 'After Form', 'funnelcrafts' ) );
+		$after_status_hook = (string) ( $opts['after_status_hook'] ?? 'after_checkout (conditional)' );
+		$after_snippets    = isset( $opts['after_snippets'] ) && is_array( $opts['after_snippets'] ) ? $opts['after_snippets'] : array( 'script', 'style', 'section', 'noscript' );
+		$after_placeholder = (string) ( $opts['after_placeholder'] ?? "<!-- Runs after the checkout form only when this rule's Page Path / URL conditions match -->" );
 		?>
 		<div class="wcipc-cs-rule-card wcipc-collapsible-card<?php echo $is_template ? '' : ' is-collapsed'; ?>" data-rule-idx="<?php echo esc_attr( $rule_idx ); ?>">
 			<input type="hidden" name="<?php echo esc_attr( $prefix . '[id]' ); ?>" value="<?php echo esc_attr( $rule_id ); ?>">
 			<div class="wcipc-cs-rule-head wcipc-collapsible-head">
 				<div class="wcipc-cs-rule-title-wrap">
+					<?php if ( $can_edit ) : ?>
+						<input type="hidden" name="<?php echo esc_attr( $prefix . '[enabled]' ); ?>" value="0">
+					<?php endif; ?>
 					<label class="wcipc-switch" title="<?php esc_attr_e( 'Enable Conditional Rule', 'funnelcrafts' ); ?>">
 						<input type="checkbox" class="wcipc-cs-rule-enabled" name="<?php echo esc_attr( $prefix . '[enabled]' ); ?>" value="1" <?php checked( $enabled ); ?> <?php disabled( ! $can_edit ); ?>>
 						<span class="wcipc-switch-slider"></span>
@@ -1121,7 +1154,7 @@ class WCIPC_Admin {
 					</span>
 				</div>
 				<div class="wcipc-collapsible-head-meta">
-					<span class="wcipc-collapsible-status wcipc-cs-rule-status<?php echo ( $has_hdr || $has_ftr ) ? ' is-has-code' : ''; ?>">
+					<span class="wcipc-collapsible-status wcipc-cs-rule-status<?php echo ( $has_before || $has_after ) ? ' is-has-code' : ''; ?>">
 						<?php echo esc_html( $status_txt ); ?>
 					</span>
 					<button type="button" class="wcipc-collapsible-toggle" aria-expanded="<?php echo $is_template ? 'true' : 'false'; ?>" aria-controls="<?php echo esc_attr( $body_id ); ?>">
@@ -1135,7 +1168,7 @@ class WCIPC_Admin {
 				<div class="wcipc-cs-rule-top-row">
 					<div class="wcipc-field" style="flex:1;min-width:220px;">
 						<label><?php esc_html_e( 'Rule Name (Optional)', 'funnelcrafts' ); ?></label>
-						<input type="text" class="wcipc-input wcipc-cs-rule-label" name="<?php echo esc_attr( $prefix . '[label]' ); ?>" value="<?php echo esc_attr( $label ); ?>" placeholder="<?php esc_attr_e( 'e.g. Winter Promo Landing Script', 'funnelcrafts' ); ?>" <?php echo $can_edit ? '' : 'readonly'; ?>>
+						<input type="text" class="wcipc-input wcipc-cs-rule-label" name="<?php echo esc_attr( $prefix . '[label]' ); ?>" value="<?php echo esc_attr( $label ); ?>" placeholder="<?php esc_attr_e( 'e.g. Facebook UTM / Specific Product Page Rule', 'funnelcrafts' ); ?>" <?php echo $can_edit ? '' : 'readonly'; ?>>
 					</div>
 					<?php if ( $can_edit ) : ?>
 						<button type="button" class="wcipc-btn wcipc-btn--danger-ghost wcipc-btn--sm wcipc-cs-remove-rule" style="align-self:flex-end;">
@@ -1162,20 +1195,20 @@ class WCIPC_Admin {
 				</div>
 
 				<div class="wcipc-cs-rule-section">
-					<h4 class="wcipc-cat-subhead"><?php esc_html_e( '2. Header Scripts & Custom CSS (<head>)', 'funnelcrafts' ); ?></h4>
+					<h4 class="wcipc-cat-subhead"><?php echo esc_html( $before_heading ); ?></h4>
 					<?php
 					$this->render_ide_editor_window(
 						array(
-							'id'          => 'wcipc_cs_rule_hdr_' . $rule_uid,
-							'name'        => $prefix . '[header_code]',
-							'value'       => $header_code,
-							'filename'    => 'rule-header.html',
-							'hook_pill'   => '<head>',
-							'status_hook' => 'wp_head (conditional)',
-							'lang_label'  => 'HTML / CSS / JS',
-							'max_kb'      => 100,
-							'snippets'    => array( 'style', 'script', 'meta' ),
-							'placeholder' => "<!-- Runs in <head> only when this rule's Page Path / URL conditions match -->",
+							'id'          => $id_prefix . '_before_' . $rule_uid,
+							'name'        => $prefix . '[before_code]',
+							'value'       => $before_code,
+							'filename'    => 'rule-before-checkout.html',
+							'hook_pill'   => $before_hook_pill,
+							'status_hook' => $before_status_hook,
+							'lang_label'  => $lang_label,
+							'max_kb'      => $max_kb,
+							'snippets'    => $before_snippets,
+							'placeholder' => $before_placeholder,
 							'can_edit'    => $can_edit,
 						)
 					);
@@ -1183,25 +1216,92 @@ class WCIPC_Admin {
 				</div>
 
 				<div class="wcipc-cs-rule-section">
-					<h4 class="wcipc-cat-subhead"><?php esc_html_e( '3. Footer Scripts (before </body>)', 'funnelcrafts' ); ?></h4>
+					<h4 class="wcipc-cat-subhead"><?php echo esc_html( $after_heading ); ?></h4>
 					<?php
 					$this->render_ide_editor_window(
 						array(
-							'id'          => 'wcipc_cs_rule_ftr_' . $rule_uid,
-							'name'        => $prefix . '[footer_code]',
-							'value'       => $footer_code,
-							'filename'    => 'rule-footer.html',
-							'hook_pill'   => '</body>',
-							'status_hook' => 'wp_footer (conditional)',
-							'lang_label'  => 'HTML / JS',
-							'max_kb'      => 100,
-							'snippets'    => array( 'script', 'noscript' ),
-							'placeholder' => "<!-- Runs before </body> only when this rule's Page Path / URL conditions match -->",
+							'id'          => $id_prefix . '_after_' . $rule_uid,
+							'name'        => $prefix . '[after_code]',
+							'value'       => $after_code,
+							'filename'    => 'rule-after-checkout.html',
+							'hook_pill'   => $after_hook_pill,
+							'status_hook' => $after_status_hook,
+							'lang_label'  => $lang_label,
+							'max_kb'      => $max_kb,
+							'snippets'    => $after_snippets,
+							'placeholder' => $after_placeholder,
 							'can_edit'    => $can_edit,
 						)
 					);
 					?>
 				</div>
+			</div>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Render a full Conditional Page Path / URL Script Rules card (container + button + saved rules + template).
+	 *
+	 * @param array $args Section options (`card_id`, `title`, `description`, `rules`, `can_edit`, `rules_name`, `id_prefix`, `empty_text`, etc.).
+	 */
+	private function render_checkout_conditional_rules_section( array $args ) {
+		$rules      = isset( $args['rules'] ) && is_array( $args['rules'] ) ? $args['rules'] : array();
+		$can_edit   = array_key_exists( 'can_edit', $args ) ? ! empty( $args['can_edit'] ) : true;
+		$card_id    = sanitize_html_class( (string) ( $args['card_id'] ?? 'wcipc_cond_rules_card' ) );
+		$title      = (string) ( $args['title'] ?? __( 'Conditional Page Path / URL Script Rules', 'funnelcrafts' ) );
+		$desc       = (string) ( $args['description'] ?? __( 'Create targeted rules to inject custom Before & After Checkout scripts/CSS only when the page path or full URL matches conditions like Contains, Equals, Starts With, Ends With, or Wildcard (*).', 'funnelcrafts' ) );
+		$empty_text = (string) ( $args['empty_text'] ?? __( 'No conditional Page Path / URL script rules added yet. Click "+ Add Conditional Script Rule" above to target specific URLs or page paths.', 'funnelcrafts' ) );
+		$btn_label  = (string) ( $args['btn_label'] ?? __( 'Add Conditional Script Rule', 'funnelcrafts' ) );
+		?>
+		<div class="wcipc-settings-card wcipc-cond-rules-card" id="<?php echo esc_attr( $card_id ); ?>">
+			<div class="wcipc-settings-card-head">
+				<div>
+					<h3><?php echo esc_html( $title ); ?></h3>
+					<p><?php echo esc_html( $desc ); ?></p>
+				</div>
+				<?php if ( $can_edit ) : ?>
+					<button type="button" class="wcipc-btn wcipc-btn--primary wcipc-btn--sm wcipc-cond-add-rule-btn">
+						<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+						<span><?php echo esc_html( $btn_label ); ?></span>
+					</button>
+				<?php endif; ?>
+			</div>
+			<div class="wcipc-settings-card-body">
+				<div class="wcipc-cs-rules-container wcipc-cond-rules-container" data-next-rule-idx="<?php echo esc_attr( count( $rules ) ); ?>">
+					<?php if ( empty( $rules ) ) : ?>
+						<div class="wcipc-sp-rules-empty wcipc-cs-rules-empty">
+							<p><?php echo esc_html( $empty_text ); ?></p>
+						</div>
+					<?php else : ?>
+						<?php foreach ( $rules as $cr_idx => $c_rule ) : ?>
+							<?php $this->render_checkout_conditional_rule_card( $cr_idx, is_array( $c_rule ) ? $c_rule : array(), $args, false ); ?>
+						<?php endforeach; ?>
+					<?php endif; ?>
+				</div>
+
+				<?php if ( $can_edit ) : ?>
+					<template class="wcipc-cond-rule-template">
+						<?php
+						$this->render_checkout_conditional_rule_card(
+							'__RULE_IDX__',
+							array(
+								'enabled'    => true,
+								'match'      => 'all',
+								'conditions' => array(
+									array(
+										'target'   => 'path',
+										'operator' => 'contains',
+										'value'    => '',
+									),
+								),
+							),
+							$args,
+							true
+						);
+						?>
+					</template>
+				<?php endif; ?>
 			</div>
 		</div>
 		<?php
@@ -2022,6 +2122,7 @@ class WCIPC_Admin {
 		$is_cat_view     = ( 'catalog' === $req_view );
 		$is_inc_view     = ( 'incomplete_orders' === $req_view );
 		$is_px_view      = ( 'meta_pixel' === $req_view );
+		$is_wcs_view     = ( 'checkout_scripts' === $req_view );
 		$is_cs_view      = ( 'custom_scripts' === $req_view );
 		$is_pr_view      = ( 'protection' === $req_view );
 
@@ -2050,6 +2151,8 @@ class WCIPC_Admin {
 			$mode = 'incomplete_orders';
 		} elseif ( $is_px_view ) {
 			$mode = 'meta_pixel';
+		} elseif ( $is_wcs_view ) {
+			$mode = 'checkout_scripts';
 		} elseif ( $is_cs_view ) {
 			$mode = 'custom_scripts';
 		} elseif ( $is_pr_view ) {
@@ -3266,6 +3369,29 @@ class WCIPC_Admin {
 										'can_edit'    => $can_edit_offer_cs,
 									)
 								);
+
+								// Card 8D: Conditional Page Path / URL Rules for This Offer's Checkout Form
+								$this->render_checkout_conditional_rules_section(
+									array(
+										'card_id'            => 'wcipc_offer_cond_rules_card',
+										'title'              => __( 'Conditional Page Path / URL Rules — Checkout Form', 'funnelcrafts' ),
+										'description'        => __( 'Add targeted Before & After Checkout script/CSS rules that fire only when the Page Path or Full URL matches conditions (e.g. Contains, Equals, Starts With, Ends With, Wildcard).', 'funnelcrafts' ),
+										'empty_text'         => __( 'No conditional Page Path / URL rules added for this offer yet. Click "+ Add Conditional Script Rule" above to inject scripts conditionally on this checkout form.', 'funnelcrafts' ),
+										'rules'              => isset( $current_offer['scripts_conditional_rules'] ) && is_array( $current_offer['scripts_conditional_rules'] ) ? $current_offer['scripts_conditional_rules'] : array(),
+										'rules_name'         => 'wcipc_offer_scripts_rules',
+										'id_prefix'          => 'wcipc_offer_cond_rule',
+										'can_edit'           => $can_edit_offer_cs,
+										'max_kb'             => 200,
+										'before_heading'     => __( '2. Before Checkout Form — Header / Top Scripts & CSS', 'funnelcrafts' ),
+										'before_hook_pill'   => __( 'Top of Form', 'funnelcrafts' ),
+										'before_status_hook' => 'before_checkout (conditional)',
+										'before_snippets'    => array( 'style', 'script', 'section' ),
+										'after_heading'      => __( '3. After Checkout Form — Footer / Bottom Scripts & CSS', 'funnelcrafts' ),
+										'after_hook_pill'    => __( 'Bottom of Form', 'funnelcrafts' ),
+										'after_status_hook'  => 'after_checkout (conditional)',
+										'after_snippets'     => array( 'script', 'style', 'section', 'noscript' ),
+									)
+								);
 								?>
 							</div>
 						</div>
@@ -3310,6 +3436,7 @@ class WCIPC_Admin {
 							$cat_nav_enabled = ! empty( $cat_nav_opts['enabled'] ) || ! empty( $cat_nav_opts['slide_gallery_images'] );
 							$inc_pending_nav = class_exists( 'WCIPC_Incomplete_Orders' ) ? WCIPC_Incomplete_Orders::get_pending_count() : 0;
 							$gp_nav_active   = class_exists( 'WCIPC_Pixel' ) && ( null !== WCIPC_Pixel::get_active_global_pixel() || null !== WCIPC_Pixel::get_active_global_tiktok_pixel() );
+							$wcs_nav_active  = class_exists( 'WCIPC_Checkout_Customizer' ) && WCIPC_Checkout_Customizer::is_checkout_scripts_active_with_code();
 							$cs_nav_active   = class_exists( 'WCIPC_Custom_Scripts' ) && WCIPC_Custom_Scripts::is_active_with_code();
 							?>
 							<nav class="wcipc-nav-links" aria-label="<?php esc_attr_e( 'Primary Navigation', 'funnelcrafts' ); ?>">
@@ -3347,6 +3474,13 @@ class WCIPC_Admin {
 									<span><?php esc_html_e( 'Pixel Setup', 'funnelcrafts' ); ?></span>
 									<span class="wcipc-nav-status-pill <?php echo $gp_nav_active ? 'is-on' : 'is-off'; ?>">
 										<?php echo $gp_nav_active ? esc_html__( 'ON', 'funnelcrafts' ) : esc_html__( 'OFF', 'funnelcrafts' ); ?>
+									</span>
+								</a>
+								<a href="<?php echo esc_url( admin_url( 'admin.php?page=wc-instant-checkout&view=checkout_scripts' ) ); ?>" class="wcipc-nav-link wcipc-nav-link--checkout-scripts <?php echo 'checkout_scripts' === $mode ? 'is-active' : ''; ?>" title="<?php esc_attr_e( 'Standard WooCommerce Checkout Form Conditional Scripts', 'funnelcrafts' ); ?>">
+									<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="4" width="18" height="16" rx="2"/><polyline points="9 10 7 12 9 14"/><polyline points="15 10 17 12 15 14"/></svg>
+									<span><?php esc_html_e( 'Checkout Scripts', 'funnelcrafts' ); ?></span>
+									<span class="wcipc-nav-status-pill <?php echo $wcs_nav_active ? 'is-on' : 'is-off'; ?>">
+										<?php echo $wcs_nav_active ? esc_html__( 'ON', 'funnelcrafts' ) : esc_html__( 'OFF', 'funnelcrafts' ); ?>
 									</span>
 								</a>
 								<a href="<?php echo esc_url( admin_url( 'admin.php?page=wc-instant-checkout&view=custom_scripts' ) ); ?>" class="wcipc-nav-link wcipc-nav-link--scripts <?php echo 'custom_scripts' === $mode ? 'is-active' : ''; ?>" title="<?php esc_attr_e( 'Custom Header & Footer Scripts / CSS', 'funnelcrafts' ); ?>">
@@ -4398,6 +4532,28 @@ class WCIPC_Admin {
 										'can_edit'    => $can_edit_sp_cs,
 									)
 								);
+
+								$this->render_checkout_conditional_rules_section(
+									array(
+										'card_id'            => 'wcipc_sp_cond_rules_card',
+										'title'              => __( 'Conditional Page Path / URL Rules — Product Direct Checkout Form', 'funnelcrafts' ),
+										'description'        => __( 'Create targeted rules to inject Header / Before Checkout and Footer / After Checkout scripts only on matching product page paths or URLs.', 'funnelcrafts' ),
+										'empty_text'         => __( 'No conditional Page Path / URL script rules added yet. Click "+ Add Conditional Script Rule" above to target specific product URLs or query parameters.', 'funnelcrafts' ),
+										'rules'              => isset( $sp['scripts_conditional_rules'] ) && is_array( $sp['scripts_conditional_rules'] ) ? $sp['scripts_conditional_rules'] : array(),
+										'rules_name'         => 'wcipc_sp_scripts_rules',
+										'id_prefix'          => 'wcipc_sp_cond_rule',
+										'can_edit'           => $can_edit_sp_cs,
+										'max_kb'             => 200,
+										'before_heading'     => __( '2. Header & Before Checkout — Scripts & Custom CSS', 'funnelcrafts' ),
+										'before_hook_pill'   => '<head> / Top of Form',
+										'before_status_hook' => 'wp_head / before_checkout (conditional)',
+										'before_snippets'    => array( 'style', 'script', 'section', 'meta' ),
+										'after_heading'      => __( '3. Footer & After Checkout — Scripts & Custom CSS', 'funnelcrafts' ),
+										'after_hook_pill'    => '</body> / Bottom of Form',
+										'after_status_hook'  => 'wp_footer / after_checkout (conditional)',
+										'after_snippets'     => array( 'script', 'style', 'section', 'noscript' ),
+									)
+								);
 								?>
 							</div>
 
@@ -4765,6 +4921,191 @@ class WCIPC_Admin {
 							</div>
 						</form>
 
+					<?php elseif ( 'checkout_scripts' === $mode ) :
+						// ========================================================
+						// VIEW: STANDARD WOOCOMMERCE CHECKOUT FORM CONDITIONAL SCRIPTS
+						// ========================================================
+						$wcs          = WCIPC_Checkout_Customizer::get_checkout_scripts_settings();
+						$can_edit_wcs = class_exists( 'WCIPC_Custom_Scripts' ) && WCIPC_Custom_Scripts::current_user_can_edit();
+						?>
+						<?php if ( isset( $_GET['checkout_scripts_updated'] ) ) : ?>
+							<div class="wcipc-banner wcipc-banner--success">
+								<div class="wcipc-banner-left">
+									<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+									<span><?php esc_html_e( 'Checkout Form conditional scripts and rules saved cleanly.', 'funnelcrafts' ); ?></span>
+								</div>
+							</div>
+						<?php endif; ?>
+
+						<?php if ( ! $can_edit_wcs ) : ?>
+							<div class="wcipc-banner wcipc-banner--warning">
+								<div class="wcipc-banner-left">
+									<span>
+										<strong><?php esc_html_e( 'Read-Only Script Mode:', 'funnelcrafts' ); ?></strong>
+										<?php esc_html_e( 'For WordPress security, only site Administrators with unfiltered_html capability can edit or save Checkout Form scripts.', 'funnelcrafts' ); ?>
+									</span>
+								</div>
+							</div>
+						<?php endif; ?>
+
+						<div class="wcipc-banner wcipc-banner--info" style="margin-bottom:16px;">
+							<div class="wcipc-banner-left">
+								<span>
+									<strong><?php esc_html_e( 'All Checkout Forms Covered:', 'funnelcrafts' ); ?></strong>
+									<?php esc_html_e( 'This page controls scripts for your Standard WooCommerce Checkout form (/checkout/, [woocommerce_checkout], and Checkout Block). Offer Funnels (Tab 8), Product Checkout, and Catalog & Shop each have their own Conditional Page Path / URL script rules inside their settings too.', 'funnelcrafts' ); ?>
+								</span>
+							</div>
+						</div>
+
+						<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" id="wcipc-checkout-scripts-form">
+							<input type="hidden" name="action" value="wcipc_save_wc_checkout_scripts">
+							<?php wp_nonce_field( 'wcipc_save_wc_checkout_scripts_nonce' ); ?>
+
+							<div class="wcipc-list-header">
+								<div>
+									<h1 class="wcipc-page-heading"><?php esc_html_e( 'Checkout Form Scripts & Conditional Rules', 'funnelcrafts' ); ?></h1>
+									<p class="wcipc-page-sub"><?php esc_html_e( 'Inject custom scripts, HTML blocks, shortcodes, and CSS before or after the Standard WooCommerce Checkout form — either across all checkout visits or conditionally by Page Path / Full URL.', 'funnelcrafts' ); ?></p>
+								</div>
+								<?php if ( $can_edit_wcs ) : ?>
+									<button type="submit" class="wcipc-btn wcipc-btn--primary wcipc-btn--lg">
+										<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+										<span><?php esc_html_e( 'Save Checkout Scripts', 'funnelcrafts' ); ?></span>
+									</button>
+								<?php endif; ?>
+							</div>
+
+							<div class="wcipc-stack">
+								<!-- Card 1: Checkout Form Script Controls & URL Filter -->
+								<div class="wcipc-settings-card">
+									<div class="wcipc-settings-card-head">
+										<div>
+											<h3><?php esc_html_e( 'Checkout Form Script Controls & URL Filter', 'funnelcrafts' ); ?></h3>
+											<p><?php esc_html_e( 'Runs cleanly on WooCommerce Checkout pages & forms (supports Classic Checkout shortcode and Checkout Block). Offer Funnels, Single Product Checkout, and Catalog Direct Checkout manage their own scripts independently.', 'funnelcrafts' ); ?></p>
+										</div>
+									</div>
+									<div class="wcipc-settings-card-body">
+										<div class="wcipc-toggles-grid" style="margin-bottom:16px;">
+											<label class="wcipc-toggle-tile">
+												<span>
+													<span class="wcipc-toggle-title"><?php esc_html_e( 'Enable Standard Checkout Form Scripts', 'funnelcrafts' ); ?></span>
+													<span class="wcipc-toggle-sub"><?php esc_html_e( 'Turn OFF to pause all WooCommerce Checkout Form snippets & conditional rules temporarily.', 'funnelcrafts' ); ?></span>
+												</span>
+												<span class="wcipc-switch">
+													<input type="checkbox" name="wcipc_wc_cs_enabled" value="1" <?php checked( ! empty( $wcs['scripts_enabled'] ) ); ?> <?php disabled( ! $can_edit_wcs ); ?>>
+													<span class="wcipc-switch-slider"></span>
+												</span>
+											</label>
+
+											<label class="wcipc-toggle-tile">
+												<span>
+													<span class="wcipc-toggle-title"><?php esc_html_e( 'Skip for Logged-in Administrators', 'funnelcrafts' ); ?></span>
+													<span class="wcipc-toggle-sub"><?php esc_html_e( 'OFF by default so you can verify your scripts immediately on /checkout/.', 'funnelcrafts' ); ?></span>
+												</span>
+												<span class="wcipc-switch">
+													<input type="checkbox" name="wcipc_wc_cs_exclude_admins" value="1" <?php checked( ! empty( $wcs['scripts_exclude_admins'] ) ); ?> <?php disabled( ! $can_edit_wcs ); ?>>
+													<span class="wcipc-switch-slider"></span>
+												</span>
+											</label>
+										</div>
+
+										<?php
+										$this->render_url_condition_builder(
+											array(
+												'show_mode'  => true,
+												'title'      => __( 'Primary Checkout Scripts — Page Path / URL Filter', 'funnelcrafts' ),
+												'mode_name'  => 'wcipc_wc_cs_condition_mode',
+												'match_name' => 'wcipc_wc_cs_condition_match',
+												'rows_name'  => 'wcipc_wc_cs_conditions',
+												'mode'       => (string) ( $wcs['scripts_condition_mode'] ?? 'all' ),
+												'match'      => (string) ( $wcs['scripts_condition_match'] ?? 'all' ),
+												'conditions' => is_array( $wcs['scripts_conditions'] ?? null ) ? $wcs['scripts_conditions'] : array(),
+												'can_edit'   => $can_edit_wcs,
+												'all_label'  => __( 'All WooCommerce Checkout Form Visits (Default)', 'funnelcrafts' ),
+											)
+										);
+										?>
+									</div>
+								</div>
+
+								<!-- Card 2: Before Checkout Form -->
+								<?php
+								$this->render_collapsible_script_card(
+									array(
+										'id'          => 'wcipc_wc_cs_before_code',
+										'name'        => 'wcipc_wc_cs_before_code',
+										'value'       => (string) ( $wcs['before_checkout_code'] ?? '' ),
+										'title'       => __( 'Before Checkout Form — Scripts & Custom CSS', 'funnelcrafts' ),
+										'hook_badge'  => __( '<head> / Before Form', 'funnelcrafts' ),
+										'description' => __( 'Pure <style>, <meta>, <link>, or <script> tags inject cleanly inside <head>. Visual HTML blocks (<section>, <div>) and WordPress [shortcodes] render directly above the WooCommerce Checkout form.', 'funnelcrafts' ),
+										'filename'    => 'checkout-before-form.html',
+										'hook_pill'   => __( 'Before Form', 'funnelcrafts' ),
+										'status_hook' => 'woocommerce_before_checkout_form',
+										'lang_label'  => 'HTML / Shortcode / CSS / JS',
+										'max_kb'      => 200,
+										'snippets'    => array( 'style', 'script', 'section', 'meta' ),
+										'placeholder' => "<!-- Example: Trust Banner, Slider Shortcode or Scripts before Checkout Form -->\n<style>\n  /* Checkout form custom styles */\n</style>\n<script>\n  // Runs on WooCommerce checkout page\n</script>",
+										'tip'         => __( 'Tip: Wrap styles in <style>...</style> and scripts in <script>...</script> when mixing tags with HTML or [shortcodes]. Bare CSS or JS is auto-wrapped cleanly.', 'funnelcrafts' ),
+										'can_edit'    => $can_edit_wcs,
+									)
+								);
+
+								// Card 3: After Checkout Form
+								$this->render_collapsible_script_card(
+									array(
+										'id'          => 'wcipc_wc_cs_after_code',
+										'name'        => 'wcipc_wc_cs_after_code',
+										'value'       => (string) ( $wcs['after_checkout_code'] ?? '' ),
+										'title'       => __( 'After Checkout Form — Scripts & Custom CSS', 'funnelcrafts' ),
+										'hook_badge'  => __( 'After Form / </body>', 'funnelcrafts' ),
+										'description' => __( 'Scripts inject cleanly before closing </body> on checkout pages, or render visual HTML blocks & WordPress [shortcodes] directly below the WooCommerce Checkout form.', 'funnelcrafts' ),
+										'filename'    => 'checkout-after-form.html',
+										'hook_pill'   => __( 'After Form', 'funnelcrafts' ),
+										'status_hook' => 'woocommerce_after_checkout_form',
+										'lang_label'  => 'HTML / Shortcode / CSS / JS',
+										'max_kb'      => 200,
+										'snippets'    => array( 'script', 'style', 'section', 'noscript' ),
+										'placeholder' => "<!-- Example: Post-form Scripts, Trust Badges or FAQ Block -->\n<script>\n  document.addEventListener('DOMContentLoaded', function() {\n    // Checkout form DOM script\n  });\n</script>",
+										'tip'         => __( 'Tip: Supports Classic Checkout ([woocommerce_checkout]) and WooCommerce Block Checkout.', 'funnelcrafts' ),
+										'can_edit'    => $can_edit_wcs,
+									)
+								);
+
+								// Card 4: Conditional Page Path / URL Rules — Checkout Form
+								$this->render_checkout_conditional_rules_section(
+									array(
+										'card_id'            => 'wcipc_wc_cs_cond_rules_card',
+										'title'              => __( 'Conditional Page Path / URL Rules — Checkout Form', 'funnelcrafts' ),
+										'description'        => __( 'Add targeted rules to inject scripts/CSS into the WooCommerce Checkout form only when Page Path or Full URL matches conditions like Contains, Equals, Starts With, Ends With, or Wildcard (*).', 'funnelcrafts' ),
+										'empty_text'         => __( 'No conditional checkout script rules added yet. Click "+ Add Conditional Script Rule" above to target specific checkout paths or URL query parameters.', 'funnelcrafts' ),
+										'rules'              => isset( $wcs['scripts_conditional_rules'] ) && is_array( $wcs['scripts_conditional_rules'] ) ? $wcs['scripts_conditional_rules'] : array(),
+										'rules_name'         => 'wcipc_wc_cs_rules',
+										'id_prefix'          => 'wcipc_wc_cond_rule',
+										'can_edit'           => $can_edit_wcs,
+										'max_kb'             => 200,
+										'before_heading'     => __( '2. Before Checkout Form — Header / Top Scripts & CSS', 'funnelcrafts' ),
+										'before_hook_pill'   => '<head> / Before Form',
+										'before_status_hook' => 'woocommerce_before_checkout_form',
+										'before_snippets'    => array( 'style', 'script', 'section', 'meta' ),
+										'after_heading'      => __( '3. After Checkout Form — Footer / Bottom Scripts & CSS', 'funnelcrafts' ),
+										'after_hook_pill'    => 'After Form / </body>',
+										'after_status_hook'  => 'woocommerce_after_checkout_form',
+										'after_snippets'     => array( 'script', 'style', 'section', 'noscript' ),
+									)
+								);
+								?>
+							</div>
+
+							<?php if ( $can_edit_wcs ) : ?>
+								<div class="wcipc-bottom-bar">
+									<span style="font-size:12.5px;color:var(--fk-muted);"><?php esc_html_e( 'Stored securely with autoload=no and executed only on WooCommerce Checkout forms.', 'funnelcrafts' ); ?></span>
+									<button type="submit" class="wcipc-btn wcipc-btn--primary wcipc-btn--lg">
+										<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+										<span><?php esc_html_e( 'Save Checkout Scripts', 'funnelcrafts' ); ?></span>
+									</button>
+								</div>
+							<?php endif; ?>
+						</form>
+
 					<?php elseif ( 'custom_scripts' === $mode ) :
 						// ========================================================
 						// VIEW 7: CUSTOM HEADER & FOOTER SCRIPTS / CSS INJECTION
@@ -4850,25 +5191,9 @@ class WCIPC_Admin {
 													<option value="sitewide" <?php selected( $cs['scope'], 'sitewide' ); ?>><?php esc_html_e( 'All Frontend Pages — Sitewide (Recommended)', 'funnelcrafts' ); ?></option>
 													<option value="exclude_checkout" <?php selected( $cs['scope'], 'exclude_checkout' ); ?>><?php esc_html_e( 'All Pages EXCEPT Checkout & Thank You Pages', 'funnelcrafts' ); ?></option>
 													<option value="funnels_only" <?php selected( $cs['scope'], 'funnels_only' ); ?>><?php esc_html_e( 'Only FunnelCrafts Funnel, Direct Checkout & Thank You Pages', 'funnelcrafts' ); ?></option>
-													<option value="url_match" <?php selected( $cs['scope'], 'url_match' ); ?>><?php esc_html_e( 'Only When Page Path / URL Matches Conditions', 'funnelcrafts' ); ?></option>
-													<option value="url_exclude" <?php selected( $cs['scope'], 'url_exclude' ); ?>><?php esc_html_e( 'All Pages EXCEPT When Page Path / URL Matches', 'funnelcrafts' ); ?></option>
 												</select>
 											</div>
 										</div>
-
-										<?php
-										$this->render_url_condition_builder(
-											array(
-												'show_mode'  => false,
-												'mode'       => in_array( $cs['scope'], array( 'url_match', 'url_exclude' ), true ) ? $cs['scope'] : 'all',
-												'match_name' => 'wcipc_cs_condition_match',
-												'rows_name'  => 'wcipc_cs_conditions',
-												'match'      => (string) ( $cs['condition_match'] ?? 'all' ),
-												'conditions' => is_array( $cs['conditions'] ?? null ) ? $cs['conditions'] : array(),
-												'can_edit'   => $can_edit_cs,
-											)
-										);
-										?>
 									</div>
 								</div>
 
@@ -4917,59 +5242,6 @@ class WCIPC_Admin {
 									)
 								);
 								?>
-
-								<!-- Card 4: Conditional Page Path / URL Script Rules -->
-								<?php $cs_cond_rules = isset( $cs['conditional_rules'] ) && is_array( $cs['conditional_rules'] ) ? $cs['conditional_rules'] : array(); ?>
-								<div class="wcipc-settings-card" id="wcipc-cs-conditional-rules-card">
-									<div class="wcipc-settings-card-head">
-										<div>
-											<h3><?php esc_html_e( 'Conditional Page Path / URL Script Rules', 'funnelcrafts' ); ?></h3>
-											<p><?php esc_html_e( 'Create targeted rules to inject custom Header (<head>) and Footer (</body>) scripts only when the page path or full URL matches conditions like Contains, Equals, Starts With, Ends With, or Wildcard (*).', 'funnelcrafts' ); ?></p>
-										</div>
-										<?php if ( $can_edit_cs ) : ?>
-											<button type="button" class="wcipc-btn wcipc-btn--primary wcipc-btn--sm" id="wcipc-cs-add-rule-btn">
-												<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-												<span><?php esc_html_e( 'Add Conditional Script Rule', 'funnelcrafts' ); ?></span>
-											</button>
-										<?php endif; ?>
-									</div>
-									<div class="wcipc-settings-card-body">
-										<div id="wcipc-cs-rules-container" class="wcipc-cs-rules-container" data-next-rule-idx="<?php echo esc_attr( count( $cs_cond_rules ) ); ?>">
-											<?php if ( empty( $cs_cond_rules ) ) : ?>
-												<div class="wcipc-sp-rules-empty wcipc-cs-rules-empty">
-													<p><?php esc_html_e( 'No conditional Page Path / URL script rules added yet. Click "+ Add Conditional Script Rule" above to target specific pages or URL patterns.', 'funnelcrafts' ); ?></p>
-												</div>
-											<?php else : ?>
-												<?php foreach ( $cs_cond_rules as $cr_idx => $c_rule ) : ?>
-													<?php $this->render_cs_conditional_rule_card( $cr_idx, is_array( $c_rule ) ? $c_rule : array(), $can_edit_cs, false ); ?>
-												<?php endforeach; ?>
-											<?php endif; ?>
-										</div>
-
-										<?php if ( $can_edit_cs ) : ?>
-											<template id="wcipc-cs-rule-template">
-												<?php
-												$this->render_cs_conditional_rule_card(
-													'__RULE_IDX__',
-													array(
-														'enabled'    => true,
-														'match'      => 'all',
-														'conditions' => array(
-															array(
-																'target'   => 'path',
-																'operator' => 'contains',
-																'value'    => '',
-															),
-														),
-													),
-													true,
-													true
-												);
-												?>
-											</template>
-										<?php endif; ?>
-									</div>
-								</div>
 							</div>
 
 							<?php if ( $can_edit_cs ) : ?>
@@ -5518,6 +5790,28 @@ class WCIPC_Admin {
 										'placeholder' => "<!-- Example: Shop / Category Footer Script or Bottom Promo Banner -->\n<script>\n  document.addEventListener('DOMContentLoaded', function() {\n    // Runs on Shop, Category & Tag pages\n  });\n</script>",
 										'tip'         => __( 'Tip: Bare JS without <script> tags or bare CSS without <style> tags is auto-wrapped cleanly for catalog & category pages only.', 'funnelcrafts' ),
 										'can_edit'    => $can_edit_cat_cs,
+									)
+								);
+
+								$this->render_checkout_conditional_rules_section(
+									array(
+										'card_id'            => 'wcipc_cat_cond_rules_card',
+										'title'              => __( 'Conditional Page Path / URL Rules — Catalog & Direct Checkout', 'funnelcrafts' ),
+										'description'        => __( 'Create targeted rules to inject Catalog / Archive / Direct Checkout Header & Footer scripts only when Page Path or Full URL matches conditions.', 'funnelcrafts' ),
+										'empty_text'         => __( 'No conditional Page Path / URL script rules added for Catalog & Shop yet. Click "+ Add Conditional Script Rule" above to target specific categories or URLs.', 'funnelcrafts' ),
+										'rules'              => isset( $cat['scripts_conditional_rules'] ) && is_array( $cat['scripts_conditional_rules'] ) ? $cat['scripts_conditional_rules'] : array(),
+										'rules_name'         => 'wcipc_cat_scripts_rules',
+										'id_prefix'          => 'wcipc_cat_cond_rule',
+										'can_edit'           => $can_edit_cat_cs,
+										'max_kb'             => 200,
+										'before_heading'     => __( '2. Catalog Header / Before Direct Checkout — Scripts & CSS', 'funnelcrafts' ),
+										'before_hook_pill'   => '<head> / Before Checkout',
+										'before_status_hook' => 'wp_head / before_catalog (conditional)',
+										'before_snippets'    => array( 'style', 'script', 'section', 'meta' ),
+										'after_heading'      => __( '3. Catalog Footer / After Direct Checkout — Scripts & CSS', 'funnelcrafts' ),
+										'after_hook_pill'    => '</body> / After Checkout',
+										'after_status_hook'  => 'wp_footer / after_catalog (conditional)',
+										'after_snippets'     => array( 'script', 'style', 'section', 'noscript' ),
 									)
 								);
 								?>
@@ -6363,7 +6657,11 @@ class WCIPC_Admin {
 																		<?php
 																		$has_offer_custom_code = (
 																			! empty( $offer_norm['scripts_enabled'] ) &&
-																			( '' !== trim( (string) ( $offer_norm['before_checkout_code'] ?? '' ) ) || '' !== trim( (string) ( $offer_norm['after_checkout_code'] ?? '' ) ) )
+																			(
+																				'' !== trim( (string) ( $offer_norm['before_checkout_code'] ?? '' ) ) ||
+																				'' !== trim( (string) ( $offer_norm['after_checkout_code'] ?? '' ) ) ||
+																				( class_exists( 'WCIPC_Custom_Scripts' ) && WCIPC_Custom_Scripts::has_active_conditional_rules_code( $offer_norm['scripts_conditional_rules'] ?? array() ) )
+																			)
 																		);
 																		if ( $has_offer_custom_code ) :
 																			?>

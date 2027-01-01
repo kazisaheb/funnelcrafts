@@ -4574,7 +4574,7 @@ jQuery(function ($) {
 			if (el && el.readOnly) return;
 			var ownerForm = el ? resolveTrackedForm(el) : null;
 			if (!ownerForm) {
-				ownerForm = document.querySelector('#wcipc-offer-form, #wcipc-custom-scripts-form, #wcipc-sp-settings-form, #wcipc-catalog-form');
+				ownerForm = document.querySelector('#wcipc-offer-form, #wcipc-custom-scripts-form, #wcipc-checkout-scripts-form, #wcipc-sp-settings-form, #wcipc-catalog-form');
 			}
 			if (!ownerForm) return;
 
@@ -5308,7 +5308,7 @@ jQuery(function ($) {
 				rawVal = $ta.length ? String($ta.val() || '') : '';
 			}
 			if (rawVal.trim() !== '') {
-				parts.push(i === 0 ? 'Header' : 'Footer');
+				parts.push(i === 0 ? 'Before Checkout' : 'After Checkout');
 			}
 		});
 
@@ -5318,21 +5318,6 @@ jQuery(function ($) {
 			.text(condTxt + ' · ' + codeTxt)
 			.toggleClass('is-has-code', parts.length > 0);
 	}
-
-	$(document).on('change', '#wcipc_cs_scope', function () {
-		var val = String($(this).val() || 'sitewide');
-		var show = (val === 'url_match' || val === 'url_exclude');
-		var $wrap = $(this).closest('.wcipc-settings-card-body, .wcipc-collapsible-body').find('.wcipc-url-cond-wrap').first();
-		var $box = $wrap.find('.wcipc-url-cond-box').first();
-		if (show) {
-			if (!$wrap.find('.wcipc-url-cond-row').length) {
-				appendUrlCondRow($wrap);
-			}
-			$box.stop(true, true).slideDown(150);
-		} else {
-			$box.stop(true, true).slideUp(130);
-		}
-	});
 
 	$(document).on('change', '.wcipc-url-cond-mode-select', function () {
 		var val = String($(this).val() || 'all');
@@ -5384,13 +5369,14 @@ jQuery(function ($) {
 		}
 	});
 
-	$(document).on('click', '#wcipc-cs-add-rule-btn', function () {
-		var $parentCard = $('#wcipc-cs-conditional-rules-card');
+	$(document).on('click', '.wcipc-cond-add-rule-btn', function () {
+		var $parentCard = $(this).closest('.wcipc-cond-rules-card');
+		if (!$parentCard.length) return;
 		if ($parentCard.hasClass('is-collapsed')) {
 			toggleCollapsibleScriptCard($parentCard, true);
 		}
-		var $container = $('#wcipc-cs-rules-container');
-		var tpl = $('#wcipc-cs-rule-template').html() || '';
+		var $container = $parentCard.find('.wcipc-cond-rules-container').first();
+		var tpl = $parentCard.find('.wcipc-cond-rule-template').first().html() || '';
 		if (!$container.length || !tpl) return;
 
 		var ruleIdx = parseInt($container.attr('data-next-rule-idx') || '0', 10);
@@ -5409,7 +5395,7 @@ jQuery(function ($) {
 			});
 		}
 		syncCsRuleSummary($newRule);
-		markDirty(document.getElementById('wcipc-custom-scripts-form'));
+		markDirty(resolveTrackedForm(this));
 		setTimeout(function () {
 			var $valInput = $newRule.find('.wcipc-url-cond-value').first();
 			if ($valInput.length) $valInput.trigger('focus');
@@ -5418,7 +5404,8 @@ jQuery(function ($) {
 
 	$(document).on('click', '.wcipc-cs-remove-rule', function () {
 		var $card = $(this).closest('.wcipc-cs-rule-card');
-		var $container = $('#wcipc-cs-rules-container');
+		var $container = $card.closest('.wcipc-cond-rules-container');
+		var ownerForm = resolveTrackedForm(this);
 		$card.find('.wcipc-ide-window').each(function () {
 			var fid = String($(this).data('editor-id') || '');
 			if (fid && csEditors[fid]) {
@@ -5426,10 +5413,10 @@ jQuery(function ($) {
 			}
 		});
 		$card.remove();
-		if (!$container.find('.wcipc-cs-rule-card').length) {
-			$container.html('<div class="wcipc-sp-rules-empty wcipc-cs-rules-empty"><p>No conditional Page Path / URL script rules added yet. Click "+ Add Conditional Script Rule" above to target specific pages or URL patterns.</p></div>');
+		if ($container.length && !$container.find('.wcipc-cs-rule-card').length) {
+			$container.html('<div class="wcipc-sp-rules-empty wcipc-cs-rules-empty"><p>No conditional Page Path / URL script rules added yet. Click "+ Add Conditional Script Rule" above to target specific URLs or page paths.</p></div>');
 		}
-		markDirty(document.getElementById('wcipc-custom-scripts-form'));
+		markDirty(ownerForm);
 	});
 
 	// 18. SwiftSlide Product Media Slider Settings & Live Preview (Product Direct Checkout & Catalog Customizer)
