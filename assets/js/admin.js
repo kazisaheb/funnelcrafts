@@ -5386,7 +5386,7 @@ jQuery(function ($) {
 		$container.find('.wcipc-cs-rules-empty').remove();
 
 		var uid = ruleIdx + '_' + Date.now();
-		var html = tpl.replace(/__RULE_IDX__/g, String(ruleIdx)).replace(/__RULE_UID__/g, uid);
+		var html = $.trim(tpl).replace(/__RULE_IDX__/g, String(ruleIdx)).replace(/__RULE_UID__/g, uid);
 		var $newRule = $(html);
 		$container.append($newRule);
 
@@ -5398,9 +5398,10 @@ jQuery(function ($) {
 		syncCsRuleSummary($newRule);
 		markDirty(resolveTrackedForm(this));
 		setTimeout(function () {
+			refreshIdeEditorsInPanel($newRule);
 			var $valInput = $newRule.find('.wcipc-url-cond-value').first();
 			if ($valInput.length) $valInput.trigger('focus');
-		}, 120);
+		}, 90);
 	});
 
 	$(document).on('click', '.wcipc-cs-remove-rule', function () {

@@ -975,13 +975,82 @@ class WCIPC_Admin {
 	}
 
 	/**
+	 * Emit global URL condition row template once in the document DOM (outside nested <template> tags).
+	 */
+	private function maybe_render_global_url_cond_row_tpl( $can_edit = true ) {
+		static $emitted_global_row_tpl = false;
+		if ( $emitted_global_row_tpl || ! $can_edit ) {
+			return;
+		}
+		$emitted_global_row_tpl = true;
+		?>
+		<template id="wcipc-url-cond-row-global-tpl">
+			<?php $this->render_url_condition_row( '__ROWS_NAME__', '__COND_IDX__', array(), true ); ?>
+		</template>
+		<?php
+	}
+
+	/**
+	 * Render paired switcher pills for combined admin views (`direct_checkout` or `custom_scripts`).
+	 */
+	private function render_combined_subnav( $group, $active_mode ) {
+		if ( 'direct_checkout' === $group ) {
+			$sp_opts  = class_exists( 'WCIPC_Single_Product' ) ? WCIPC_Single_Product::get_settings() : array();
+			$sp_on    = ! empty( $sp_opts['enabled'] ) || ! empty( $sp_opts['slide_gallery_images'] );
+			$cat_opts = class_exists( 'WCIPC_Catalog' ) ? WCIPC_Catalog::get_settings() : array();
+			$cat_on   = ! empty( $cat_opts['enabled'] ) || ! empty( $cat_opts['slide_gallery_images'] );
+			$tabs     = array(
+				array(
+					'url'    => admin_url( 'admin.php?page=wc-instant-checkout&view=product_checkout' ),
+					'label'  => __( 'Product Page Direct Checkout', 'funnelcrafts' ),
+					'active' => ( 'product_checkout' === $active_mode ),
+					'on'     => $sp_on,
+				),
+				array(
+					'url'    => admin_url( 'admin.php?page=wc-instant-checkout&view=catalog' ),
+					'label'  => __( 'Catalog & Category Customizer', 'funnelcrafts' ),
+					'active' => ( 'catalog' === $active_mode ),
+					'on'     => $cat_on,
+				),
+			);
+		} else {
+			$wcs_on = class_exists( 'WCIPC_Checkout_Customizer' ) && WCIPC_Checkout_Customizer::is_checkout_scripts_active_with_code();
+			$cs_on  = class_exists( 'WCIPC_Custom_Scripts' ) && WCIPC_Custom_Scripts::is_active_with_code();
+			$tabs   = array(
+				array(
+					'url'    => admin_url( 'admin.php?page=wc-instant-checkout&view=checkout_scripts' ),
+					'label'  => __( 'Checkout Form Rules', 'funnelcrafts' ),
+					'active' => ( 'checkout_scripts' === $active_mode ),
+					'on'     => $wcs_on,
+				),
+				array(
+					'url'    => admin_url( 'admin.php?page=wc-instant-checkout&view=custom_scripts' ),
+					'label'  => __( 'Header & Footer Scripts', 'funnelcrafts' ),
+					'active' => ( 'custom_scripts' === $active_mode ),
+					'on'     => $cs_on,
+				),
+			);
+		}
+		?>
+		<nav class="wcipc-combined-subnav" aria-label="<?php esc_attr_e( 'Section Switcher', 'funnelcrafts' ); ?>">
+			<?php foreach ( $tabs as $t ) : ?>
+				<a href="<?php echo esc_url( $t['url'] ); ?>" class="wcipc-combined-subnav-tab <?php echo $t['active'] ? 'is-active' : ''; ?>">
+					<span><?php echo esc_html( $t['label'] ); ?></span>
+					<span class="wcipc-nav-status-pill <?php echo $t['on'] ? 'is-on' : 'is-off'; ?>">
+						<?php echo $t['on'] ? esc_html__( 'ON', 'funnelcrafts' ) : esc_html__( 'OFF', 'funnelcrafts' ); ?>
+					</span>
+				</a>
+			<?php endforeach; ?>
+		</nav>
+		<?php
+	}
+
+	/**
 	 * Render reusable Page Path / URL conditional injection builder.
 	 *
-	 * @param array $args Builder configuration (`mode_name`, `match_name`, `rows_name`, `mode`, `match`, `conditions`, `show_mode`, `always_open`, `can_edit`).
+	 * @param array $args Builder configuration (`mode_name`, `match_name`, `rows_name`, `mode`, `match`, `conditions`, `show_mode`, `always_open`, `in_template`, `can_edit`).
 	 */
 	private function render_url_condition_builder( array $args ) {
-		static $emitted_global_row_tpl = false;
-
 		$mode_name   = (string) ( $args['mode_name'] ?? '' );
 		$match_name  = (string) ( $args['match_name'] ?? 'wcipc_conditions_match' );
 		$rows_name   = (string) ( $args['rows_name'] ?? 'wcipc_conditions' );
@@ -990,6 +1059,7 @@ class WCIPC_Admin {
 		$conditions  = isset( $args['conditions'] ) && is_array( $args['conditions'] ) ? $args['conditions'] : array();
 		$show_mode   = ! empty( $args['show_mode'] );
 		$always_open = ! empty( $args['always_open'] );
+		$in_template = ! empty( $args['in_template'] );
 		$can_edit    = array_key_exists( 'can_edit', $args ) ? ! empty( $args['can_edit'] ) : true;
 		$title       = (string) ( $args['title'] ?? __( 'Conditional Page Path / URL Targeting', 'funnelcrafts' ) );
 		$all_label   = (string) ( $args['all_label'] ?? __( 'All Eligible Pages (No URL/Path Filter)', 'funnelcrafts' ) );
@@ -1048,14 +1118,9 @@ class WCIPC_Admin {
 			</div>
 		</div>
 		<?php
-		if ( ! $emitted_global_row_tpl && $can_edit ) :
-			$emitted_global_row_tpl = true;
-			?>
-			<template id="wcipc-url-cond-row-global-tpl">
-				<?php $this->render_url_condition_row( '__ROWS_NAME__', '__COND_IDX__', array(), true ); ?>
-			</template>
-			<?php
-		endif;
+		if ( ! $in_template ) {
+			$this->maybe_render_global_url_cond_row_tpl( $can_edit );
+		}
 	}
 
 	/**
@@ -1184,6 +1249,7 @@ class WCIPC_Admin {
 						array(
 							'show_mode'   => false,
 							'always_open' => true,
+							'in_template' => $is_template,
 							'match_name'  => $prefix . '[match]',
 							'rows_name'   => $prefix . '[conditions]',
 							'match'       => $match,
@@ -1303,6 +1369,7 @@ class WCIPC_Admin {
 						);
 						?>
 					</template>
+					<?php $this->maybe_render_global_url_cond_row_tpl( $can_edit ); ?>
 				<?php endif; ?>
 			</div>
 		</div>
@@ -3440,6 +3507,10 @@ class WCIPC_Admin {
 							$gp_nav_active   = class_exists( 'WCIPC_Pixel' ) && ( null !== WCIPC_Pixel::get_active_global_pixel() || null !== WCIPC_Pixel::get_active_global_tiktok_pixel() );
 							$wcs_nav_active  = class_exists( 'WCIPC_Checkout_Customizer' ) && WCIPC_Checkout_Customizer::is_checkout_scripts_active_with_code();
 							$cs_nav_active   = class_exists( 'WCIPC_Custom_Scripts' ) && WCIPC_Custom_Scripts::is_active_with_code();
+							$dc_nav_active   = $sp_nav_enabled || $cat_nav_enabled;
+							$dc_nav_mode_on  = ( 'product_checkout' === $mode || 'catalog' === $mode );
+							$cs_comb_active  = $wcs_nav_active || $cs_nav_active;
+							$cs_comb_mode_on = ( 'checkout_scripts' === $mode || 'custom_scripts' === $mode );
 							?>
 							<nav class="wcipc-nav-links" aria-label="<?php esc_attr_e( 'Primary Navigation', 'funnelcrafts' ); ?>">
 								<a href="<?php echo esc_url( admin_url( 'admin.php?page=wc-instant-checkout' ) ); ?>" class="wcipc-nav-link wcipc-nav-link--offers <?php echo 'list' === $mode ? 'is-active' : ''; ?>" title="<?php esc_attr_e( 'Offer Funnels', 'funnelcrafts' ); ?>">
@@ -3452,18 +3523,11 @@ class WCIPC_Admin {
 									<span><?php esc_html_e( 'Sliders', 'funnelcrafts' ); ?></span>
 									<span class="wcipc-nav-count"><?php echo esc_html( $total_sliders ); ?></span>
 								</a>
-								<a href="<?php echo esc_url( admin_url( 'admin.php?page=wc-instant-checkout&view=product_checkout' ) ); ?>" class="wcipc-nav-link wcipc-nav-link--product <?php echo 'product_checkout' === $mode ? 'is-active' : ''; ?>" title="<?php esc_attr_e( 'Single Product Direct Checkout', 'funnelcrafts' ); ?>">
+								<a href="<?php echo esc_url( admin_url( 'admin.php?page=wc-instant-checkout&view=product_checkout' ) ); ?>" class="wcipc-nav-link wcipc-nav-link--product <?php echo $dc_nav_mode_on ? 'is-active' : ''; ?>" title="<?php esc_attr_e( 'Product Checkout & Catalog Shop Direct Checkout', 'funnelcrafts' ); ?>">
 									<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
-									<span><?php esc_html_e( 'Product Checkout', 'funnelcrafts' ); ?></span>
-									<span class="wcipc-nav-status-pill <?php echo $sp_nav_enabled ? 'is-on' : 'is-off'; ?>">
-										<?php echo $sp_nav_enabled ? esc_html__( 'ON', 'funnelcrafts' ) : esc_html__( 'OFF', 'funnelcrafts' ); ?>
-									</span>
-								</a>
-								<a href="<?php echo esc_url( admin_url( 'admin.php?page=wc-instant-checkout&view=catalog' ) ); ?>" class="wcipc-nav-link wcipc-nav-link--catalog <?php echo 'catalog' === $mode ? 'is-active' : ''; ?>" title="<?php esc_attr_e( 'Catalog & Category Page Customizer', 'funnelcrafts' ); ?>">
-									<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
-									<span><?php esc_html_e( 'Catalog & Shop', 'funnelcrafts' ); ?></span>
-									<span class="wcipc-nav-status-pill <?php echo $cat_nav_enabled ? 'is-on' : 'is-off'; ?>">
-										<?php echo $cat_nav_enabled ? esc_html__( 'ON', 'funnelcrafts' ) : esc_html__( 'OFF', 'funnelcrafts' ); ?>
+									<span><?php esc_html_e( 'Direct Checkout', 'funnelcrafts' ); ?></span>
+									<span class="wcipc-nav-status-pill <?php echo $dc_nav_active ? 'is-on' : 'is-off'; ?>">
+										<?php echo $dc_nav_active ? esc_html__( 'ON', 'funnelcrafts' ) : esc_html__( 'OFF', 'funnelcrafts' ); ?>
 									</span>
 								</a>
 								<a href="<?php echo esc_url( admin_url( 'admin.php?page=wc-instant-checkout&view=incomplete_orders' ) ); ?>" class="wcipc-nav-link wcipc-nav-link--incomplete <?php echo 'incomplete_orders' === $mode ? 'is-active' : ''; ?>" title="<?php esc_attr_e( 'Incomplete Orders Recovery Studio', 'funnelcrafts' ); ?>">
@@ -3478,18 +3542,11 @@ class WCIPC_Admin {
 										<?php echo $gp_nav_active ? esc_html__( 'ON', 'funnelcrafts' ) : esc_html__( 'OFF', 'funnelcrafts' ); ?>
 									</span>
 								</a>
-								<a href="<?php echo esc_url( admin_url( 'admin.php?page=wc-instant-checkout&view=checkout_scripts' ) ); ?>" class="wcipc-nav-link wcipc-nav-link--checkout-scripts <?php echo 'checkout_scripts' === $mode ? 'is-active' : ''; ?>" title="<?php esc_attr_e( 'Standard WooCommerce Checkout Form Conditional Scripts', 'funnelcrafts' ); ?>">
-									<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="4" width="18" height="16" rx="2"/><polyline points="9 10 7 12 9 14"/><polyline points="15 10 17 12 15 14"/></svg>
-									<span><?php esc_html_e( 'Checkout Scripts', 'funnelcrafts' ); ?></span>
-									<span class="wcipc-nav-status-pill <?php echo $wcs_nav_active ? 'is-on' : 'is-off'; ?>">
-										<?php echo $wcs_nav_active ? esc_html__( 'ON', 'funnelcrafts' ) : esc_html__( 'OFF', 'funnelcrafts' ); ?>
-									</span>
-								</a>
-								<a href="<?php echo esc_url( admin_url( 'admin.php?page=wc-instant-checkout&view=custom_scripts' ) ); ?>" class="wcipc-nav-link wcipc-nav-link--scripts <?php echo 'custom_scripts' === $mode ? 'is-active' : ''; ?>" title="<?php esc_attr_e( 'Custom Header & Footer Scripts / CSS', 'funnelcrafts' ); ?>">
+								<a href="<?php echo esc_url( admin_url( 'admin.php?page=wc-instant-checkout&view=checkout_scripts' ) ); ?>" class="wcipc-nav-link wcipc-nav-link--scripts <?php echo $cs_comb_mode_on ? 'is-active' : ''; ?>" title="<?php esc_attr_e( 'Checkout Form Conditional Scripts & Global Header/Footer Scripts', 'funnelcrafts' ); ?>">
 									<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
-									<span><?php esc_html_e( 'Header & Footer', 'funnelcrafts' ); ?></span>
-									<span class="wcipc-nav-status-pill <?php echo $cs_nav_active ? 'is-on' : 'is-off'; ?>">
-										<?php echo $cs_nav_active ? esc_html__( 'ON', 'funnelcrafts' ) : esc_html__( 'OFF', 'funnelcrafts' ); ?>
+									<span><?php esc_html_e( 'Scripts', 'funnelcrafts' ); ?></span>
+									<span class="wcipc-nav-status-pill <?php echo $cs_comb_active ? 'is-on' : 'is-off'; ?>">
+										<?php echo $cs_comb_active ? esc_html__( 'ON', 'funnelcrafts' ) : esc_html__( 'OFF', 'funnelcrafts' ); ?>
 									</span>
 								</a>
 								<a href="<?php echo esc_url( admin_url( 'admin.php?page=wc-instant-checkout&view=protection' ) ); ?>" class="wcipc-nav-link wcipc-nav-link--protection <?php echo 'protection' === $mode ? 'is-active' : ''; ?>" title="<?php esc_attr_e( 'Protection & General Settings', 'funnelcrafts' ); ?>">
@@ -3896,6 +3953,8 @@ class WCIPC_Admin {
 							}
 						);
 						?>
+						<?php $this->render_combined_subnav( 'direct_checkout', $mode ); ?>
+
 						<?php if ( isset( $_GET['sp_updated'] ) ) : ?>
 							<div class="wcipc-banner wcipc-banner--success">
 								<div class="wcipc-banner-left">
@@ -4925,8 +4984,9 @@ class WCIPC_Admin {
 
 					<?php elseif ( 'checkout_scripts' === $mode ) :
 						// ========================================================
-						// VIEW: STANDARD WOOCOMMERCE CHECKOUT FORM CONDITIONAL SCRIPTS
+						// VIEW: CONDITIONAL PAGE PATH / URL RULES — CHECKOUT FORM
 						// ========================================================
+						$this->render_combined_subnav( 'custom_scripts', $mode );
 						$wcs          = WCIPC_Checkout_Customizer::get_checkout_scripts_settings();
 						$can_edit_wcs = class_exists( 'WCIPC_Custom_Scripts' ) && WCIPC_Custom_Scripts::current_user_can_edit();
 						?>
@@ -5009,6 +5069,7 @@ class WCIPC_Admin {
 						// ========================================================
 						// VIEW 7: CUSTOM HEADER & FOOTER SCRIPTS / CSS INJECTION
 						// ========================================================
+						$this->render_combined_subnav( 'custom_scripts', $mode );
 						$cs          = WCIPC_Custom_Scripts::get_settings();
 						$can_edit_cs = WCIPC_Custom_Scripts::current_user_can_edit();
 						?>
@@ -5158,6 +5219,7 @@ class WCIPC_Admin {
 						// ========================================================
 						// VIEW 5: PRODUCT CATALOG & CATEGORY PAGE CUSTOMIZER STUDIO
 						// ========================================================
+						$this->render_combined_subnav( 'direct_checkout', $mode );
 						$cat = WCIPC_Catalog::get_settings();
 						?>
 						<?php if ( isset( $_GET['cat_updated'] ) ) : ?>

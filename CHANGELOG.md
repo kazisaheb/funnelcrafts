@@ -1,5 +1,8 @@
 # FunnelCrafts Changelog
 
+## 1.5.7
+- Fixed Conditional Page Path / URL Rules — Checkout Form body visibility and + Add Conditional Script Rule / + Add Condition responsiveness, and compressed the top menubar into 7 inline tabs by grouping Direct Checkout (Product Page Checkout + Catalog Customizer) and Scripts (Checkout Form Rules + Header & Footer Scripts).
+
 ## 1.5.6
 - Streamlined Checkout Scripts panel to keep only Conditional Page Path / URL Rules — Checkout Form, fixed conditional checkout scripts to render on all matched checkout forms (including Single Product Direct Checkout, Catalog Direct Checkout, Offer Funnels, Classic & Block Checkout) with UTF-8/percent-encoded path preservation, and fixed the top navigation bar so all 9 menu items remain visible without clipping.
 

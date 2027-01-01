@@ -5860,7 +5860,7 @@ body.wcipc-ide-theme-light .wcipc-hint-badge--wc   { background: #ffedd5; color:
 }
 
 /* Prevent unstyled expanded flash on admin section cards before JS collapses them */
-.wcipc-studio .wcipc-settings-card:not(.wcipc-collapsible-card):not(#wcipc-inc-settings-drawer):not(#wcipc-inc-studio-card):has(> .wcipc-settings-card-head) > :not(.wcipc-settings-card-head):not(template) {
+.wcipc-studio .wcipc-settings-card:not(.wcipc-collapsible-card):not(.wcipc-no-auto-collapse):not(#wcipc-inc-settings-drawer):not(#wcipc-inc-studio-card):has(> .wcipc-settings-card-head) > :not(.wcipc-settings-card-head):not(template) {
 	display: none;
 }
 
@@ -7067,18 +7067,19 @@ body.woocommerce_page_wc-instant-checkout #wpcontent {
 }
 
 /* ==========================================================================
-   Top Navigation Bar Responsive Multi-Tab Visibility (All 9 Tabs Always Visible)
+   Top Navigation Bar (Single-Row Inline 7-Tab Fit + Combined Section Switcher)
    ========================================================================== */
 .wcipc-studio .wcipc-nav {
-	height: auto;
-	min-height: 54px;
-	padding: 0 14px;
-	gap: 10px;
+	height: 58px;
+	min-height: 58px;
+	padding: 0 18px;
+	gap: 14px;
+	flex-wrap: nowrap;
 }
 
 .wcipc-studio .wcipc-nav-left {
 	flex: 1 1 auto;
-	gap: 10px;
+	gap: 12px;
 	min-width: 0;
 	align-items: center;
 }
@@ -7093,7 +7094,7 @@ body.woocommerce_page_wc-instant-checkout #wpcontent {
 }
 
 .wcipc-studio .wcipc-brand-name {
-	font-size: 14px;
+	font-size: 14.5px;
 }
 
 .wcipc-studio .wcipc-pro-tag {
@@ -7103,52 +7104,114 @@ body.woocommerce_page_wc-instant-checkout #wpcontent {
 
 .wcipc-studio .wcipc-nav-links {
 	display: flex;
-	flex-wrap: wrap;
+	flex-wrap: nowrap;
 	align-items: center;
-	gap: 0 2px;
-	height: auto;
-	min-height: 52px;
+	gap: 2px;
+	height: 58px;
+	min-height: 58px;
 	overflow: visible;
-	padding: 2px 0;
+	padding: 0;
 }
 
 .wcipc-studio .wcipc-nav-link {
-	height: 44px;
-	padding: 0 7px;
-	gap: 4px;
-	font-size: 12px;
-	border-radius: 6px;
+	height: 58px;
+	padding: 0 9px;
+	gap: 5px;
+	font-size: 12.5px;
+	border-radius: 0;
 }
 
 .wcipc-studio .wcipc-nav-link.is-active {
-	background: rgba(234, 88, 12, 0.07);
+	background: rgba(234, 88, 12, 0.05);
 }
 
 .wcipc-studio .wcipc-nav-link.is-active::after {
-	left: 6px;
-	right: 6px;
+	left: 8px;
+	right: 8px;
 	bottom: 0;
 }
 
 .wcipc-studio .wcipc-nav-count {
-	min-width: 17px;
-	height: 17px;
+	min-width: 18px;
+	height: 18px;
 	padding: 0 5px;
 	font-size: 10px;
 }
 
 .wcipc-studio .wcipc-nav-status-pill {
 	padding: 1px 5px;
-	font-size: 8.5px;
+	font-size: 9px;
 }
 
-@media (max-width: 1380px) {
+.wcipc-list-header > div:first-child,
+.wcipc-settings-card-head > div:first-child {
+	flex: 1 1 320px;
+	min-width: 0;
+}
+
+.wcipc-combined-subnav {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 5px;
+	margin-bottom: 18px;
+	background: #ffffff;
+	border: 1px solid var(--fk-border);
+	border-radius: 12px;
+	box-shadow: var(--fk-shadow-xs);
+	flex-wrap: wrap;
+}
+
+.wcipc-combined-subnav-tab {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	height: 36px;
+	padding: 0 14px;
+	border-radius: 8px;
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--fk-text-secondary);
+	text-decoration: none;
+	transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.wcipc-combined-subnav-tab:hover {
+	background: #f8fafc;
+	color: var(--fk-text);
+}
+
+.wcipc-combined-subnav-tab.is-active {
+	background: #fff7ed;
+	color: #c2410c;
+	box-shadow: inset 0 0 0 1px #fed7aa;
+	font-weight: 700;
+}
+
+@media (max-width: 1260px) {
 	.wcipc-studio .wcipc-nav {
-		padding: 2px 12px;
+		padding: 0 12px;
+		gap: 8px;
+	}
+	.wcipc-studio .wcipc-nav-link {
+		padding: 0 7px;
+		font-size: 12px;
+		gap: 4px;
+	}
+}
+
+@media (max-width: 1020px) {
+	.wcipc-studio .wcipc-nav {
+		height: auto;
+		min-height: 54px;
+		padding: 4px 12px;
+	}
+	.wcipc-studio .wcipc-nav-links {
+		flex-wrap: wrap;
+		height: auto;
+		min-height: 46px;
 	}
 	.wcipc-studio .wcipc-nav-link {
 		height: 38px;
-		padding: 0 6px;
-		font-size: 11.5px;
 	}
 }
