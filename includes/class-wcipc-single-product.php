@@ -206,6 +206,9 @@ class WCIPC_Single_Product {
 			// Optional Before & After Scripts / Custom CSS for Product Pages.
 			'scripts_enabled'         => true,
 			'scripts_exclude_admins'  => false,
+			'scripts_condition_mode'  => 'all',
+			'scripts_condition_match' => 'all',
+			'scripts_conditions'      => array(),
 			'before_checkout_code'    => '',
 			'after_checkout_code'     => '',
 			// Customizable form heading, rearrangeable billing fields & product-specific additional fields.
@@ -1989,19 +1992,29 @@ class WCIPC_Single_Product {
 
 		$can_edit_scripts = class_exists( 'WCIPC_Custom_Scripts' ) && WCIPC_Custom_Scripts::current_user_can_edit();
 		$max_code_bytes   = class_exists( 'WCIPC_Custom_Scripts' ) ? WCIPC_Custom_Scripts::MAX_OFFER_CODE_BYTES : 204800;
+		$url_conds        = class_exists( 'WCIPC_Custom_Scripts' )
+			? WCIPC_Custom_Scripts::sanitize_posted_url_conditions( $posted, 'wcipc_sp_scripts_', $existing_sp )
+			: array(
+				'scripts_condition_mode'  => (string) ( $existing_sp['scripts_condition_mode'] ?? 'all' ),
+				'scripts_condition_match' => (string) ( $existing_sp['scripts_condition_match'] ?? 'all' ),
+				'scripts_conditions'      => is_array( $existing_sp['scripts_conditions'] ?? null ) ? $existing_sp['scripts_conditions'] : array(),
+			);
 
 		$clean = array(
-			'enabled'                => ! empty( $posted['wcipc_sp_enabled'] ),
-			'placement'              => $placement,
-			'hide_add_to_cart'       => ! empty( $posted['wcipc_sp_hide_atc'] ),
-			'landing_canvas'         => ! empty( $posted['wcipc_sp_landing_canvas'] ),
-			'form_columns'           => $form_columns,
-			'show_product_bar'       => ! empty( $posted['wcipc_sp_show_product_bar'] ),
-			'show_qty_control'       => ! empty( $posted['wcipc_sp_show_qty'] ),
-			'simplify_order_review'  => ! empty( $posted['wcipc_sp_simplify_order'] ),
-			'scripts_enabled'        => $can_edit_scripts ? ! empty( $posted['wcipc_sp_scripts_enabled'] ) : ! empty( $existing_sp['scripts_enabled'] ),
-			'scripts_exclude_admins' => $can_edit_scripts ? ! empty( $posted['wcipc_sp_scripts_exclude_admins'] ) : ! empty( $existing_sp['scripts_exclude_admins'] ),
-			'before_checkout_code'   => $can_edit_scripts && isset( $posted['wcipc_sp_before_checkout_code'] )
+			'enabled'                 => ! empty( $posted['wcipc_sp_enabled'] ),
+			'placement'               => $placement,
+			'hide_add_to_cart'        => ! empty( $posted['wcipc_sp_hide_atc'] ),
+			'landing_canvas'          => ! empty( $posted['wcipc_sp_landing_canvas'] ),
+			'form_columns'            => $form_columns,
+			'show_product_bar'        => ! empty( $posted['wcipc_sp_show_product_bar'] ),
+			'show_qty_control'        => ! empty( $posted['wcipc_sp_show_qty'] ),
+			'simplify_order_review'   => ! empty( $posted['wcipc_sp_simplify_order'] ),
+			'scripts_enabled'         => $can_edit_scripts ? ! empty( $posted['wcipc_sp_scripts_enabled'] ) : ! empty( $existing_sp['scripts_enabled'] ),
+			'scripts_exclude_admins'  => $can_edit_scripts ? ! empty( $posted['wcipc_sp_scripts_exclude_admins'] ) : ! empty( $existing_sp['scripts_exclude_admins'] ),
+			'scripts_condition_mode'  => $url_conds['scripts_condition_mode'],
+			'scripts_condition_match' => $url_conds['scripts_condition_match'],
+			'scripts_conditions'      => $url_conds['scripts_conditions'],
+			'before_checkout_code'    => $can_edit_scripts && isset( $posted['wcipc_sp_before_checkout_code'] )
 				? WCIPC_Custom_Scripts::clean_raw_code( $posted['wcipc_sp_before_checkout_code'], $max_code_bytes )
 				: (string) ( $existing_sp['before_checkout_code'] ?? '' ),
 			'after_checkout_code'    => $can_edit_scripts && isset( $posted['wcipc_sp_after_checkout_code'] )

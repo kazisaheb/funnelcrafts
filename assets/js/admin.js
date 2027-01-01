@@ -19,6 +19,7 @@ jQuery(function ($) {
 	var dirtyFormEl = null;
 	var activeModalCallbacks = { onConfirm: null, onExtra: null };
 	var csEditors = {};
+	var initDynamicIdeWindow = null;
 	var TRACKED_FORMS_SELECTOR = '#wcipc-offer-form, #wcipc-sp-settings-form, #wcipc-catalog-form, #wcipc-inc-settings-form, #wcipc-global-pixel-form, #wcipc-custom-scripts-form, #wcipc-protection-form';
 
 	setTimeout(function () {
@@ -3383,6 +3384,11 @@ jQuery(function ($) {
 					$('[data-status-cursor="' + fieldId + '"]').text('Ln ' + (cur.line + 1) + ', Col ' + (cur.ch + 1));
 				}
 			}
+
+			var $ruleCard = $('.wcipc-ide-window[data-editor-id="' + fieldId + '"]').closest('.wcipc-cs-rule-card');
+			if ($ruleCard.length) {
+				syncCsRuleSummary($ruleCard);
+			}
 		}
 
 		var WCIPC_VOID_HTML_TAGS = {
@@ -4678,12 +4684,14 @@ jQuery(function ($) {
 			});
 		}
 
-		$ideWindows.each(function () {
-			var $ideWin = $(this);
+		function initIdeWindowEl(winEl) {
+			var $ideWin = $(winEl);
+			if ($ideWin.data('wcipcIdeInit')) return;
 			var fieldId = String($ideWin.data('editor-id') || '');
 			if (!fieldId) return;
 			var el = document.getElementById(fieldId);
 			if (!el) return;
+			$ideWin.data('wcipcIdeInit', true);
 			var ownerForm = resolveTrackedForm(el);
 
 			if (cmSettings && window.wp && window.wp.codeEditor && typeof window.wp.codeEditor.initialize === 'function') {
@@ -4843,7 +4851,17 @@ jQuery(function ($) {
 			}
 
 			updateIdeStatusbar(fieldId);
+		}
+
+		$ideWindows.each(function () {
+			initIdeWindowEl(this);
 		});
+
+		initDynamicIdeWindow = function (winEl) {
+			initIdeWindowEl(winEl);
+			applyIdeFontSize(currentIdeFontSize);
+			applyIdeTheme(currentIdeTheme);
+		};
 
 		// Apply persisted font size and Dark/Light theme once all CodeMirror instances exist
 		applyIdeFontSize(currentIdeFontSize);
@@ -5231,6 +5249,188 @@ jQuery(function ($) {
 			});
 		});
 	}
+
+	// 17B. Conditional Page Path / URL Injection Controls & Multi-Rule Builder
+	function appendUrlCondRow($wrap) {
+		var tpl = $('#wcipc-url-cond-row-global-tpl').html() || '';
+		if (!tpl) return null;
+		var rowsName = String($wrap.attr('data-rows-name') || 'wcipc_conditions');
+		var $rows = $wrap.find('.wcipc-url-cond-rows').first();
+		var idx = parseInt($rows.attr('data-next-idx') || '0', 10);
+		if (isNaN(idx)) idx = $rows.children('.wcipc-url-cond-row').length;
+		$rows.attr('data-next-idx', idx + 1);
+		var html = tpl.replace(/__ROWS_NAME__/g, rowsName).replace(/__COND_IDX__/g, String(idx));
+		var $row = $(html);
+		$rows.append($row);
+		return $row;
+	}
+
+	function syncCsRuleSummary($card) {
+		if (!$card || !$card.length) return;
+		var label = String($card.find('.wcipc-cs-rule-label').first().val() || '').trim();
+		var condCount = 0;
+		var firstCond = null;
+		$card.find('.wcipc-url-cond-row').each(function () {
+			var $r = $(this);
+			var val = String($r.find('.wcipc-url-cond-value').val() || '').trim();
+			if (val !== '') {
+				condCount++;
+				if (!firstCond) {
+					firstCond = {
+						target: $r.find('.wcipc-url-cond-target option:selected').text() || 'Page Path',
+						operator: ($r.find('.wcipc-url-cond-operator option:selected').text() || 'Contains').toLowerCase(),
+						value: val
+					};
+				}
+			}
+		});
+
+		var $title = $card.find('.wcipc-cs-rule-display-title').first();
+		if (label !== '') {
+			$title.text(label).removeClass('is-placeholder');
+		} else if (firstCond) {
+			var summary = firstCond.target + ' ' + firstCond.operator + ' "' + firstCond.value + '"';
+			if (condCount > 1) summary += ' (+' + (condCount - 1) + ')';
+			$title.text(summary).removeClass('is-placeholder');
+		} else {
+			$title.text('New Conditional Rule — Add Page Path / URL Condition').addClass('is-placeholder');
+		}
+
+		var parts = [];
+		var $editors = $card.find('.wcipc-ide-window');
+		$editors.each(function (i) {
+			var fid = String($(this).data('editor-id') || '');
+			var rawVal = '';
+			if (fid && csEditors[fid]) {
+				rawVal = String(csEditors[fid].getValue() || '');
+			} else {
+				var $ta = fid ? $('#' + fid) : $(this).find('textarea.wcipc-code-editor');
+				rawVal = $ta.length ? String($ta.val() || '') : '';
+			}
+			if (rawVal.trim() !== '') {
+				parts.push(i === 0 ? 'Header' : 'Footer');
+			}
+		});
+
+		var condTxt = condCount + (condCount === 1 ? ' condition' : ' conditions');
+		var codeTxt = parts.length ? parts.join(' + ') : 'Empty';
+		$card.find('.wcipc-cs-rule-status').first()
+			.text(condTxt + ' · ' + codeTxt)
+			.toggleClass('is-has-code', parts.length > 0);
+	}
+
+	$(document).on('change', '#wcipc_cs_scope', function () {
+		var val = String($(this).val() || 'sitewide');
+		var show = (val === 'url_match' || val === 'url_exclude');
+		var $wrap = $(this).closest('.wcipc-settings-card-body, .wcipc-collapsible-body').find('.wcipc-url-cond-wrap').first();
+		var $box = $wrap.find('.wcipc-url-cond-box').first();
+		if (show) {
+			if (!$wrap.find('.wcipc-url-cond-row').length) {
+				appendUrlCondRow($wrap);
+			}
+			$box.stop(true, true).slideDown(150);
+		} else {
+			$box.stop(true, true).slideUp(130);
+		}
+	});
+
+	$(document).on('change', '.wcipc-url-cond-mode-select', function () {
+		var val = String($(this).val() || 'all');
+		var show = (val === 'include' || val === 'exclude');
+		var $wrap = $(this).closest('.wcipc-url-cond-wrap');
+		var $box = $wrap.find('.wcipc-url-cond-box').first();
+		if (show) {
+			if (!$wrap.find('.wcipc-url-cond-row').length) {
+				appendUrlCondRow($wrap);
+			}
+			$box.stop(true, true).slideDown(150);
+		} else {
+			$box.stop(true, true).slideUp(130);
+		}
+	});
+
+	$(document).on('click', '.wcipc-url-cond-add', function () {
+		var $wrap = $(this).closest('.wcipc-url-cond-wrap');
+		var $row = appendUrlCondRow($wrap);
+		if ($row && $row.length) {
+			$row.find('.wcipc-url-cond-value').trigger('focus');
+		}
+		var $ruleCard = $wrap.closest('.wcipc-cs-rule-card');
+		if ($ruleCard.length) syncCsRuleSummary($ruleCard);
+		markDirty(resolveTrackedForm(this));
+	});
+
+	$(document).on('click', '.wcipc-url-cond-remove', function () {
+		var $row = $(this).closest('.wcipc-url-cond-row');
+		var $ruleCard = $row.closest('.wcipc-cs-rule-card');
+		var ownerForm = resolveTrackedForm(this);
+		$row.remove();
+		if ($ruleCard.length) syncCsRuleSummary($ruleCard);
+		markDirty(ownerForm);
+	});
+
+	$(document).on('change', '.wcipc-url-cond-target', function () {
+		var target = String($(this).val() || 'path');
+		var ph = (target === 'url')
+			? 'e.g. https://yoursite.com/promo/?utm_source=fb'
+			: 'e.g. /checkout/ or /product/item/';
+		$(this).closest('.wcipc-url-cond-row').find('.wcipc-url-cond-value').attr('placeholder', ph);
+	});
+
+	$(document).on('input change', '.wcipc-cs-rule-label, .wcipc-url-cond-target, .wcipc-url-cond-operator, .wcipc-url-cond-value', function () {
+		var $ruleCard = $(this).closest('.wcipc-cs-rule-card');
+		if ($ruleCard.length) {
+			syncCsRuleSummary($ruleCard);
+		}
+	});
+
+	$(document).on('click', '#wcipc-cs-add-rule-btn', function () {
+		var $parentCard = $('#wcipc-cs-conditional-rules-card');
+		if ($parentCard.hasClass('is-collapsed')) {
+			toggleCollapsibleScriptCard($parentCard, true);
+		}
+		var $container = $('#wcipc-cs-rules-container');
+		var tpl = $('#wcipc-cs-rule-template').html() || '';
+		if (!$container.length || !tpl) return;
+
+		var ruleIdx = parseInt($container.attr('data-next-rule-idx') || '0', 10);
+		if (isNaN(ruleIdx)) ruleIdx = $container.children('.wcipc-cs-rule-card').length;
+		$container.attr('data-next-rule-idx', ruleIdx + 1);
+		$container.find('.wcipc-cs-rules-empty').remove();
+
+		var uid = ruleIdx + '_' + Date.now();
+		var html = tpl.replace(/__RULE_IDX__/g, String(ruleIdx)).replace(/__RULE_UID__/g, uid);
+		var $newRule = $(html);
+		$container.append($newRule);
+
+		if (typeof initDynamicIdeWindow === 'function') {
+			$newRule.find('.wcipc-ide-window').each(function () {
+				initDynamicIdeWindow(this);
+			});
+		}
+		syncCsRuleSummary($newRule);
+		markDirty(document.getElementById('wcipc-custom-scripts-form'));
+		setTimeout(function () {
+			var $valInput = $newRule.find('.wcipc-url-cond-value').first();
+			if ($valInput.length) $valInput.trigger('focus');
+		}, 120);
+	});
+
+	$(document).on('click', '.wcipc-cs-remove-rule', function () {
+		var $card = $(this).closest('.wcipc-cs-rule-card');
+		var $container = $('#wcipc-cs-rules-container');
+		$card.find('.wcipc-ide-window').each(function () {
+			var fid = String($(this).data('editor-id') || '');
+			if (fid && csEditors[fid]) {
+				delete csEditors[fid];
+			}
+		});
+		$card.remove();
+		if (!$container.find('.wcipc-cs-rule-card').length) {
+			$container.html('<div class="wcipc-sp-rules-empty wcipc-cs-rules-empty"><p>No conditional Page Path / URL script rules added yet. Click "+ Add Conditional Script Rule" above to target specific pages or URL patterns.</p></div>');
+		}
+		markDirty(document.getElementById('wcipc-custom-scripts-form'));
+	});
 
 	// 18. SwiftSlide Product Media Slider Settings & Live Preview (Product Direct Checkout & Catalog Customizer)
 	(function initGallerySliderCards() {

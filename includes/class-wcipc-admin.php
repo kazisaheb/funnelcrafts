@@ -464,8 +464,12 @@ class WCIPC_Admin {
 		if ( class_exists( 'WCIPC_Custom_Scripts' ) && WCIPC_Custom_Scripts::current_user_can_edit() ) {
 			$save_payload['scripts_enabled']        = ! empty( $posted['wcipc_offer_scripts_enabled'] );
 			$save_payload['scripts_exclude_admins'] = ! empty( $posted['wcipc_offer_scripts_exclude_admins'] );
-			$save_payload['before_checkout_code']   = isset( $posted['wcipc_before_checkout_code'] ) ? (string) $posted['wcipc_before_checkout_code'] : '';
-			$save_payload['after_checkout_code']    = isset( $posted['wcipc_after_checkout_code'] ) ? (string) $posted['wcipc_after_checkout_code'] : '';
+			$offer_url_conds                         = WCIPC_Custom_Scripts::sanitize_posted_url_conditions( $posted, 'wcipc_offer_scripts_' );
+			$save_payload['scripts_condition_mode']  = $offer_url_conds['scripts_condition_mode'];
+			$save_payload['scripts_condition_match'] = $offer_url_conds['scripts_condition_match'];
+			$save_payload['scripts_conditions']      = $offer_url_conds['scripts_conditions'];
+			$save_payload['before_checkout_code']    = isset( $posted['wcipc_before_checkout_code'] ) ? (string) $posted['wcipc_before_checkout_code'] : '';
+			$save_payload['after_checkout_code']     = isset( $posted['wcipc_after_checkout_code'] ) ? (string) $posted['wcipc_after_checkout_code'] : '';
 		}
 
 		$saved_id = WCIPC_Offers::save( $save_payload );
@@ -914,6 +918,290 @@ class WCIPC_Admin {
 				<?php if ( '' !== $tip ) : ?>
 					<p class="wcipc-help" style="margin-top:10px;"><?php echo esc_html( $tip ); ?></p>
 				<?php endif; ?>
+			</div>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Render a single Page Path / URL condition row (used across builders and the global JS template).
+	 */
+	private function render_url_condition_row( $rows_name, $idx, array $cond, $can_edit = true ) {
+		$target    = ( isset( $cond['target'] ) && 'url' === $cond['target'] ) ? 'url' : 'path';
+		$operator  = isset( $cond['operator'] ) ? (string) $cond['operator'] : 'contains';
+		$value     = isset( $cond['value'] ) ? (string) $cond['value'] : '';
+		$operators = class_exists( 'WCIPC_Custom_Scripts' ) ? WCIPC_Custom_Scripts::get_condition_operators() : array(
+			'contains'     => __( 'Contains', 'funnelcrafts' ),
+			'not_contains' => __( 'Does Not Contain', 'funnelcrafts' ),
+			'equals'       => __( 'Equals (Exact Match)', 'funnelcrafts' ),
+			'not_equals'   => __( 'Does Not Equal', 'funnelcrafts' ),
+			'starts_with'  => __( 'Starts With', 'funnelcrafts' ),
+			'ends_with'    => __( 'Ends With', 'funnelcrafts' ),
+			'wildcard'     => __( 'Matches Wildcard (*)', 'funnelcrafts' ),
+		);
+		$ph = ( 'url' === $target )
+			? __( 'e.g. https://yoursite.com/promo/?utm_source=fb', 'funnelcrafts' )
+			: __( 'e.g. /checkout/ or /product/item/', 'funnelcrafts' );
+		?>
+		<div class="wcipc-url-cond-row">
+			<select class="wcipc-select wcipc-url-cond-target" name="<?php echo esc_attr( $rows_name . '[' . $idx . '][target]' ); ?>" <?php disabled( ! $can_edit ); ?>>
+				<option value="path" <?php selected( $target, 'path' ); ?>><?php esc_html_e( 'Page Path', 'funnelcrafts' ); ?></option>
+				<option value="url" <?php selected( $target, 'url' ); ?>><?php esc_html_e( 'Full URL', 'funnelcrafts' ); ?></option>
+			</select>
+			<select class="wcipc-select wcipc-url-cond-operator" name="<?php echo esc_attr( $rows_name . '[' . $idx . '][operator]' ); ?>" <?php disabled( ! $can_edit ); ?>>
+				<?php foreach ( $operators as $op_key => $op_label ) : ?>
+					<option value="<?php echo esc_attr( $op_key ); ?>" <?php selected( $operator, $op_key ); ?>><?php echo esc_html( $op_label ); ?></option>
+				<?php endforeach; ?>
+			</select>
+			<input type="text" class="wcipc-input wcipc-url-cond-value" name="<?php echo esc_attr( $rows_name . '[' . $idx . '][value]' ); ?>" value="<?php echo esc_attr( $value ); ?>" placeholder="<?php echo esc_attr( $ph ); ?>" <?php echo $can_edit ? '' : 'readonly'; ?>>
+			<?php if ( $can_edit ) : ?>
+				<button type="button" class="wcipc-btn wcipc-btn--danger-ghost wcipc-btn--sm wcipc-url-cond-remove" title="<?php esc_attr_e( 'Remove condition', 'funnelcrafts' ); ?>" aria-label="<?php esc_attr_e( 'Remove condition', 'funnelcrafts' ); ?>">&times;</button>
+			<?php endif; ?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Render reusable Page Path / URL conditional injection builder.
+	 *
+	 * @param array $args Builder configuration (`mode_name`, `match_name`, `rows_name`, `mode`, `match`, `conditions`, `show_mode`, `always_open`, `can_edit`).
+	 */
+	private function render_url_condition_builder( array $args ) {
+		static $emitted_global_row_tpl = false;
+
+		$mode_name   = (string) ( $args['mode_name'] ?? '' );
+		$match_name  = (string) ( $args['match_name'] ?? 'wcipc_conditions_match' );
+		$rows_name   = (string) ( $args['rows_name'] ?? 'wcipc_conditions' );
+		$mode        = (string) ( $args['mode'] ?? 'all' );
+		$match       = ( 'any' === ( $args['match'] ?? 'all' ) ) ? 'any' : 'all';
+		$conditions  = isset( $args['conditions'] ) && is_array( $args['conditions'] ) ? $args['conditions'] : array();
+		$show_mode   = ! empty( $args['show_mode'] );
+		$always_open = ! empty( $args['always_open'] );
+		$can_edit    = array_key_exists( 'can_edit', $args ) ? ! empty( $args['can_edit'] ) : true;
+		$title       = (string) ( $args['title'] ?? __( 'Conditional Page Path / URL Targeting', 'funnelcrafts' ) );
+		$all_label   = (string) ( $args['all_label'] ?? __( 'All Eligible Pages (No URL/Path Filter)', 'funnelcrafts' ) );
+		$inc_label   = (string) ( $args['inc_label'] ?? __( 'Only When Page Path / URL Matches Conditions', 'funnelcrafts' ) );
+		$exc_label   = (string) ( $args['exc_label'] ?? __( 'All Pages EXCEPT When Page Path / URL Matches', 'funnelcrafts' ) );
+		$is_visible  = $always_open || in_array( $mode, array( 'include', 'exclude', 'url_match', 'url_exclude' ), true );
+
+		if ( empty( $conditions ) && $is_visible ) {
+			$conditions = array(
+				array(
+					'target'   => 'path',
+					'operator' => 'contains',
+					'value'    => '',
+				),
+			);
+		}
+		?>
+		<div class="wcipc-url-cond-wrap" data-rows-name="<?php echo esc_attr( $rows_name ); ?>">
+			<?php if ( $show_mode && '' !== $mode_name ) : ?>
+				<div class="wcipc-field wcipc-field--full" style="margin-top:14px;">
+					<label><?php echo esc_html( $title ); ?></label>
+					<select class="wcipc-select wcipc-url-cond-mode-select" name="<?php echo esc_attr( $mode_name ); ?>" <?php disabled( ! $can_edit ); ?>>
+						<option value="all" <?php selected( $mode, 'all' ); ?>><?php echo esc_html( $all_label ); ?></option>
+						<option value="include" <?php selected( $mode, 'include' ); ?>><?php echo esc_html( $inc_label ); ?></option>
+						<option value="exclude" <?php selected( $mode, 'exclude' ); ?>><?php echo esc_html( $exc_label ); ?></option>
+					</select>
+				</div>
+			<?php endif; ?>
+
+			<div class="wcipc-url-cond-box" style="<?php echo $is_visible ? '' : 'display:none;'; ?>">
+				<div class="wcipc-url-cond-topbar">
+					<div class="wcipc-url-cond-match-group">
+						<span class="wcipc-url-cond-match-label"><?php esc_html_e( 'Match Logic:', 'funnelcrafts' ); ?></span>
+						<select class="wcipc-select wcipc-url-cond-match" name="<?php echo esc_attr( $match_name ); ?>" <?php disabled( ! $can_edit ); ?>>
+							<option value="all" <?php selected( $match, 'all' ); ?>><?php esc_html_e( 'ALL conditions match (AND)', 'funnelcrafts' ); ?></option>
+							<option value="any" <?php selected( $match, 'any' ); ?>><?php esc_html_e( 'ANY condition matches (OR)', 'funnelcrafts' ); ?></option>
+						</select>
+					</div>
+					<?php if ( $can_edit ) : ?>
+						<button type="button" class="wcipc-btn wcipc-btn--secondary wcipc-btn--sm wcipc-url-cond-add">
+							<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+							<span><?php esc_html_e( 'Add Condition', 'funnelcrafts' ); ?></span>
+						</button>
+					<?php endif; ?>
+				</div>
+
+				<div class="wcipc-url-cond-rows" data-next-idx="<?php echo esc_attr( count( $conditions ) ); ?>">
+					<?php foreach ( $conditions as $c_idx => $cond_row ) : ?>
+						<?php $this->render_url_condition_row( $rows_name, $c_idx, is_array( $cond_row ) ? $cond_row : array(), $can_edit ); ?>
+					<?php endforeach; ?>
+				</div>
+
+				<p class="wcipc-help" style="margin:6px 0 0;">
+					<?php esc_html_e( 'Examples: Page Path Equals /ramadan-offer/ · Page Path Contains /product-category/ · Full URL Contains utm_source=fb · Wildcard /product/*', 'funnelcrafts' ); ?>
+				</p>
+			</div>
+		</div>
+		<?php
+		if ( ! $emitted_global_row_tpl && $can_edit ) :
+			$emitted_global_row_tpl = true;
+			?>
+			<template id="wcipc-url-cond-row-global-tpl">
+				<?php $this->render_url_condition_row( '__ROWS_NAME__', '__COND_IDX__', array(), true ); ?>
+			</template>
+			<?php
+		endif;
+	}
+
+	/**
+	 * Render a collapsible Conditional Page Path / URL Script Rule card for Global Header & Footer Scripts.
+	 *
+	 * @param string|int $rule_idx    Numeric index or `'__RULE_IDX__'` template token.
+	 * @param array      $rule        Saved rule payload.
+	 * @param bool       $can_edit    Whether user holds `unfiltered_html`.
+	 * @param bool       $is_template Whether rendering inside `<template>`.
+	 */
+	private function render_cs_conditional_rule_card( $rule_idx, array $rule, $can_edit, $is_template = false ) {
+		$rule_uid    = $is_template ? '__RULE_UID__' : sanitize_html_class( (string) ( $rule['id'] ?? ( 'rule_' . ( intval( $rule_idx ) + 1 ) ) ) . '_' . intval( $rule_idx ) );
+		$rule_id     = $is_template ? 'rule___RULE_UID__' : (string) ( $rule['id'] ?? ( 'rule_' . ( intval( $rule_idx ) + 1 ) ) );
+		$prefix      = 'wcipc_cs_rules[' . $rule_idx . ']';
+		$label       = isset( $rule['label'] ) ? (string) $rule['label'] : '';
+		$enabled     = array_key_exists( 'enabled', $rule ) ? ! empty( $rule['enabled'] ) : true;
+		$match       = ( isset( $rule['match'] ) && 'any' === $rule['match'] ) ? 'any' : 'all';
+		$conditions  = isset( $rule['conditions'] ) && is_array( $rule['conditions'] ) ? $rule['conditions'] : array();
+		$header_code = (string) ( $rule['header_code'] ?? '' );
+		$footer_code = (string) ( $rule['footer_code'] ?? '' );
+
+		$cond_count = 0;
+		$first_cond = null;
+		foreach ( $conditions as $c ) {
+			if ( is_array( $c ) && '' !== trim( (string) ( $c['value'] ?? '' ) ) ) {
+				$cond_count++;
+				if ( null === $first_cond ) {
+					$first_cond = $c;
+				}
+			}
+		}
+
+		$op_labels = class_exists( 'WCIPC_Custom_Scripts' ) ? WCIPC_Custom_Scripts::get_condition_operators() : array();
+		$is_ph     = false;
+		if ( '' !== trim( $label ) ) {
+			$display_title = $label;
+		} elseif ( null !== $first_cond ) {
+			$t_lbl         = ( 'url' === ( $first_cond['target'] ?? 'path' ) ) ? __( 'Full URL', 'funnelcrafts' ) : __( 'Page Path', 'funnelcrafts' );
+			$o_lbl         = $op_labels[ $first_cond['operator'] ?? 'contains' ] ?? __( 'Contains', 'funnelcrafts' );
+			$display_title = $t_lbl . ' ' . strtolower( $o_lbl ) . ' "' . $first_cond['value'] . '"';
+			if ( $cond_count > 1 ) {
+				$display_title .= ' (+' . ( $cond_count - 1 ) . ')';
+			}
+		} else {
+			$display_title = __( 'New Conditional Rule — Add Page Path / URL Condition', 'funnelcrafts' );
+			$is_ph         = true;
+		}
+
+		$has_hdr    = ( '' !== trim( $header_code ) );
+		$has_ftr    = ( '' !== trim( $footer_code ) );
+		$code_parts = array();
+		if ( $has_hdr ) {
+			$code_parts[] = __( 'Header', 'funnelcrafts' );
+		}
+		if ( $has_ftr ) {
+			$code_parts[] = __( 'Footer', 'funnelcrafts' );
+		}
+		$cond_label = sprintf(
+			/* translators: %d: number of URL/path conditions */
+			_n( '%d condition', '%d conditions', $cond_count, 'funnelcrafts' ),
+			$cond_count
+		);
+		$status_txt = $cond_label . ' · ' . ( ! empty( $code_parts ) ? implode( ' + ', $code_parts ) : __( 'Empty', 'funnelcrafts' ) );
+		$body_id    = 'wcipc_cs_rule_body_' . $rule_uid;
+		?>
+		<div class="wcipc-cs-rule-card wcipc-collapsible-card<?php echo $is_template ? '' : ' is-collapsed'; ?>" data-rule-idx="<?php echo esc_attr( $rule_idx ); ?>">
+			<input type="hidden" name="<?php echo esc_attr( $prefix . '[id]' ); ?>" value="<?php echo esc_attr( $rule_id ); ?>">
+			<div class="wcipc-cs-rule-head wcipc-collapsible-head">
+				<div class="wcipc-cs-rule-title-wrap">
+					<label class="wcipc-switch" title="<?php esc_attr_e( 'Enable Conditional Rule', 'funnelcrafts' ); ?>">
+						<input type="checkbox" class="wcipc-cs-rule-enabled" name="<?php echo esc_attr( $prefix . '[enabled]' ); ?>" value="1" <?php checked( $enabled ); ?> <?php disabled( ! $can_edit ); ?>>
+						<span class="wcipc-switch-slider"></span>
+					</label>
+					<span class="wcipc-cs-rule-display-title<?php echo $is_ph ? ' is-placeholder' : ''; ?>">
+						<?php echo esc_html( $display_title ); ?>
+					</span>
+				</div>
+				<div class="wcipc-collapsible-head-meta">
+					<span class="wcipc-collapsible-status wcipc-cs-rule-status<?php echo ( $has_hdr || $has_ftr ) ? ' is-has-code' : ''; ?>">
+						<?php echo esc_html( $status_txt ); ?>
+					</span>
+					<button type="button" class="wcipc-collapsible-toggle" aria-expanded="<?php echo $is_template ? 'true' : 'false'; ?>" aria-controls="<?php echo esc_attr( $body_id ); ?>">
+						<span class="wcipc-collapsible-toggle-text"><?php echo $is_template ? esc_html__( 'Collapse', 'funnelcrafts' ) : esc_html__( 'Expand', 'funnelcrafts' ); ?></span>
+						<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+					</button>
+				</div>
+			</div>
+
+			<div id="<?php echo esc_attr( $body_id ); ?>" class="wcipc-cs-rule-body wcipc-collapsible-body" style="<?php echo $is_template ? '' : 'display:none;'; ?>">
+				<div class="wcipc-cs-rule-top-row">
+					<div class="wcipc-field" style="flex:1;min-width:220px;">
+						<label><?php esc_html_e( 'Rule Name (Optional)', 'funnelcrafts' ); ?></label>
+						<input type="text" class="wcipc-input wcipc-cs-rule-label" name="<?php echo esc_attr( $prefix . '[label]' ); ?>" value="<?php echo esc_attr( $label ); ?>" placeholder="<?php esc_attr_e( 'e.g. Winter Promo Landing Script', 'funnelcrafts' ); ?>" <?php echo $can_edit ? '' : 'readonly'; ?>>
+					</div>
+					<?php if ( $can_edit ) : ?>
+						<button type="button" class="wcipc-btn wcipc-btn--danger-ghost wcipc-btn--sm wcipc-cs-remove-rule" style="align-self:flex-end;">
+							<?php esc_html_e( 'Remove Rule', 'funnelcrafts' ); ?>
+						</button>
+					<?php endif; ?>
+				</div>
+
+				<div class="wcipc-cs-rule-section">
+					<h4 class="wcipc-cat-subhead"><?php esc_html_e( '1. Page Path / URL Conditions', 'funnelcrafts' ); ?></h4>
+					<?php
+					$this->render_url_condition_builder(
+						array(
+							'show_mode'   => false,
+							'always_open' => true,
+							'match_name'  => $prefix . '[match]',
+							'rows_name'   => $prefix . '[conditions]',
+							'match'       => $match,
+							'conditions'  => $conditions,
+							'can_edit'    => $can_edit,
+						)
+					);
+					?>
+				</div>
+
+				<div class="wcipc-cs-rule-section">
+					<h4 class="wcipc-cat-subhead"><?php esc_html_e( '2. Header Scripts & Custom CSS (<head>)', 'funnelcrafts' ); ?></h4>
+					<?php
+					$this->render_ide_editor_window(
+						array(
+							'id'          => 'wcipc_cs_rule_hdr_' . $rule_uid,
+							'name'        => $prefix . '[header_code]',
+							'value'       => $header_code,
+							'filename'    => 'rule-header.html',
+							'hook_pill'   => '<head>',
+							'status_hook' => 'wp_head (conditional)',
+							'lang_label'  => 'HTML / CSS / JS',
+							'max_kb'      => 100,
+							'snippets'    => array( 'style', 'script', 'meta' ),
+							'placeholder' => "<!-- Runs in <head> only when this rule's Page Path / URL conditions match -->",
+							'can_edit'    => $can_edit,
+						)
+					);
+					?>
+				</div>
+
+				<div class="wcipc-cs-rule-section">
+					<h4 class="wcipc-cat-subhead"><?php esc_html_e( '3. Footer Scripts (before </body>)', 'funnelcrafts' ); ?></h4>
+					<?php
+					$this->render_ide_editor_window(
+						array(
+							'id'          => 'wcipc_cs_rule_ftr_' . $rule_uid,
+							'name'        => $prefix . '[footer_code]',
+							'value'       => $footer_code,
+							'filename'    => 'rule-footer.html',
+							'hook_pill'   => '</body>',
+							'status_hook' => 'wp_footer (conditional)',
+							'lang_label'  => 'HTML / JS',
+							'max_kb'      => 100,
+							'snippets'    => array( 'script', 'noscript' ),
+							'placeholder' => "<!-- Runs before </body> only when this rule's Page Path / URL conditions match -->",
+							'can_edit'    => $can_edit,
+						)
+					);
+					?>
+				</div>
 			</div>
 		</div>
 		<?php
@@ -2915,6 +3203,22 @@ class WCIPC_Admin {
 												</span>
 											</label>
 										</div>
+
+										<?php
+										$this->render_url_condition_builder(
+											array(
+												'show_mode'  => true,
+												'mode_name'  => 'wcipc_offer_scripts_condition_mode',
+												'match_name' => 'wcipc_offer_scripts_condition_match',
+												'rows_name'  => 'wcipc_offer_scripts_conditions',
+												'mode'       => (string) ( $current_offer['scripts_condition_mode'] ?? 'all' ),
+												'match'      => (string) ( $current_offer['scripts_condition_match'] ?? 'all' ),
+												'conditions' => is_array( $current_offer['scripts_conditions'] ?? null ) ? $current_offer['scripts_conditions'] : array(),
+												'can_edit'   => $can_edit_offer_cs,
+												'all_label'  => __( 'All Views of This Offer Funnel (Default)', 'funnelcrafts' ),
+											)
+										);
+										?>
 									</div>
 								</div>
 
@@ -4035,6 +4339,22 @@ class WCIPC_Admin {
 												</span>
 											</label>
 										</div>
+
+										<?php
+										$this->render_url_condition_builder(
+											array(
+												'show_mode'  => true,
+												'mode_name'  => 'wcipc_sp_scripts_condition_mode',
+												'match_name' => 'wcipc_sp_scripts_condition_match',
+												'rows_name'  => 'wcipc_sp_scripts_conditions',
+												'mode'       => (string) ( $sp['scripts_condition_mode'] ?? 'all' ),
+												'match'      => (string) ( $sp['scripts_condition_match'] ?? 'all' ),
+												'conditions' => is_array( $sp['scripts_conditions'] ?? null ) ? $sp['scripts_conditions'] : array(),
+												'can_edit'   => $can_edit_sp_cs,
+												'all_label'  => __( 'All Eligible Single Product Pages (Default)', 'funnelcrafts' ),
+											)
+										);
+										?>
 									</div>
 								</div>
 
@@ -4530,9 +4850,25 @@ class WCIPC_Admin {
 													<option value="sitewide" <?php selected( $cs['scope'], 'sitewide' ); ?>><?php esc_html_e( 'All Frontend Pages — Sitewide (Recommended)', 'funnelcrafts' ); ?></option>
 													<option value="exclude_checkout" <?php selected( $cs['scope'], 'exclude_checkout' ); ?>><?php esc_html_e( 'All Pages EXCEPT Checkout & Thank You Pages', 'funnelcrafts' ); ?></option>
 													<option value="funnels_only" <?php selected( $cs['scope'], 'funnels_only' ); ?>><?php esc_html_e( 'Only FunnelCrafts Funnel, Direct Checkout & Thank You Pages', 'funnelcrafts' ); ?></option>
+													<option value="url_match" <?php selected( $cs['scope'], 'url_match' ); ?>><?php esc_html_e( 'Only When Page Path / URL Matches Conditions', 'funnelcrafts' ); ?></option>
+													<option value="url_exclude" <?php selected( $cs['scope'], 'url_exclude' ); ?>><?php esc_html_e( 'All Pages EXCEPT When Page Path / URL Matches', 'funnelcrafts' ); ?></option>
 												</select>
 											</div>
 										</div>
+
+										<?php
+										$this->render_url_condition_builder(
+											array(
+												'show_mode'  => false,
+												'mode'       => in_array( $cs['scope'], array( 'url_match', 'url_exclude' ), true ) ? $cs['scope'] : 'all',
+												'match_name' => 'wcipc_cs_condition_match',
+												'rows_name'  => 'wcipc_cs_conditions',
+												'match'      => (string) ( $cs['condition_match'] ?? 'all' ),
+												'conditions' => is_array( $cs['conditions'] ?? null ) ? $cs['conditions'] : array(),
+												'can_edit'   => $can_edit_cs,
+											)
+										);
+										?>
 									</div>
 								</div>
 
@@ -4581,6 +4917,59 @@ class WCIPC_Admin {
 									)
 								);
 								?>
+
+								<!-- Card 4: Conditional Page Path / URL Script Rules -->
+								<?php $cs_cond_rules = isset( $cs['conditional_rules'] ) && is_array( $cs['conditional_rules'] ) ? $cs['conditional_rules'] : array(); ?>
+								<div class="wcipc-settings-card" id="wcipc-cs-conditional-rules-card">
+									<div class="wcipc-settings-card-head">
+										<div>
+											<h3><?php esc_html_e( 'Conditional Page Path / URL Script Rules', 'funnelcrafts' ); ?></h3>
+											<p><?php esc_html_e( 'Create targeted rules to inject custom Header (<head>) and Footer (</body>) scripts only when the page path or full URL matches conditions like Contains, Equals, Starts With, Ends With, or Wildcard (*).', 'funnelcrafts' ); ?></p>
+										</div>
+										<?php if ( $can_edit_cs ) : ?>
+											<button type="button" class="wcipc-btn wcipc-btn--primary wcipc-btn--sm" id="wcipc-cs-add-rule-btn">
+												<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+												<span><?php esc_html_e( 'Add Conditional Script Rule', 'funnelcrafts' ); ?></span>
+											</button>
+										<?php endif; ?>
+									</div>
+									<div class="wcipc-settings-card-body">
+										<div id="wcipc-cs-rules-container" class="wcipc-cs-rules-container" data-next-rule-idx="<?php echo esc_attr( count( $cs_cond_rules ) ); ?>">
+											<?php if ( empty( $cs_cond_rules ) ) : ?>
+												<div class="wcipc-sp-rules-empty wcipc-cs-rules-empty">
+													<p><?php esc_html_e( 'No conditional Page Path / URL script rules added yet. Click "+ Add Conditional Script Rule" above to target specific pages or URL patterns.', 'funnelcrafts' ); ?></p>
+												</div>
+											<?php else : ?>
+												<?php foreach ( $cs_cond_rules as $cr_idx => $c_rule ) : ?>
+													<?php $this->render_cs_conditional_rule_card( $cr_idx, is_array( $c_rule ) ? $c_rule : array(), $can_edit_cs, false ); ?>
+												<?php endforeach; ?>
+											<?php endif; ?>
+										</div>
+
+										<?php if ( $can_edit_cs ) : ?>
+											<template id="wcipc-cs-rule-template">
+												<?php
+												$this->render_cs_conditional_rule_card(
+													'__RULE_IDX__',
+													array(
+														'enabled'    => true,
+														'match'      => 'all',
+														'conditions' => array(
+															array(
+																'target'   => 'path',
+																'operator' => 'contains',
+																'value'    => '',
+															),
+														),
+													),
+													true,
+													true
+												);
+												?>
+											</template>
+										<?php endif; ?>
+									</div>
+								</div>
 							</div>
 
 							<?php if ( $can_edit_cs ) : ?>
@@ -5072,6 +5461,22 @@ class WCIPC_Admin {
 												</span>
 											</label>
 										</div>
+
+										<?php
+										$this->render_url_condition_builder(
+											array(
+												'show_mode'  => true,
+												'mode_name'  => 'wcipc_cat_scripts_condition_mode',
+												'match_name' => 'wcipc_cat_scripts_condition_match',
+												'rows_name'  => 'wcipc_cat_scripts_conditions',
+												'mode'       => (string) ( $cat['scripts_condition_mode'] ?? 'all' ),
+												'match'      => (string) ( $cat['scripts_condition_match'] ?? 'all' ),
+												'conditions' => is_array( $cat['scripts_conditions'] ?? null ) ? $cat['scripts_conditions'] : array(),
+												'can_edit'   => $can_edit_cat_cs,
+												'all_label'  => __( 'All Active Catalog & Category Pages (Default)', 'funnelcrafts' ),
+											)
+										);
+										?>
 									</div>
 								</div>
 

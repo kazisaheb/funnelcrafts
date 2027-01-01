@@ -406,10 +406,13 @@ class WCIPC_Offers {
 			'landing_canvas'         => false,
 			'checkout_max_width'     => '960',
 			'checkout_form_id'       => '',
-			'scripts_enabled'        => true,
-			'scripts_exclude_admins' => false,
-			'before_checkout_code'   => '',
-			'after_checkout_code'    => '',
+			'scripts_enabled'         => true,
+			'scripts_exclude_admins'  => false,
+			'scripts_condition_mode'  => 'all',
+			'scripts_condition_match' => 'all',
+			'scripts_conditions'      => array(),
+			'before_checkout_code'    => '',
+			'after_checkout_code'     => '',
 			'updated_at'             => 0,
 		);
 	}
@@ -458,10 +461,15 @@ class WCIPC_Offers {
 		$merged['landing_canvas']         = ! empty( $merged['landing_canvas'] );
 		$merged['checkout_max_width']     = self::sanitize_checkout_max_width( $merged['checkout_max_width'] ?? '960' );
 		$merged['checkout_form_id']       = self::sanitize_checkout_form_id( $merged['checkout_form_id'] ?? '' );
-		$merged['scripts_enabled']        = ! empty( $merged['scripts_enabled'] );
-		$merged['scripts_exclude_admins'] = ! empty( $merged['scripts_exclude_admins'] );
-		$merged['before_checkout_code']   = (string) ( $merged['before_checkout_code'] ?? '' );
-		$merged['after_checkout_code']    = (string) ( $merged['after_checkout_code'] ?? '' );
+		$merged['scripts_enabled']         = ! empty( $merged['scripts_enabled'] );
+		$merged['scripts_exclude_admins']  = ! empty( $merged['scripts_exclude_admins'] );
+		$merged['scripts_condition_mode']  = ( isset( $merged['scripts_condition_mode'] ) && in_array( $merged['scripts_condition_mode'], array( 'all', 'include', 'exclude' ), true ) ) ? $merged['scripts_condition_mode'] : 'all';
+		$merged['scripts_condition_match'] = ( isset( $merged['scripts_condition_match'] ) && 'any' === $merged['scripts_condition_match'] ) ? 'any' : 'all';
+		$merged['scripts_conditions']      = class_exists( 'WCIPC_Custom_Scripts' )
+			? WCIPC_Custom_Scripts::sanitize_url_conditions_array( $merged['scripts_conditions'] ?? array() )
+			: ( is_array( $merged['scripts_conditions'] ?? null ) ? $merged['scripts_conditions'] : array() );
+		$merged['before_checkout_code']    = (string) ( $merged['before_checkout_code'] ?? '' );
+		$merged['after_checkout_code']     = (string) ( $merged['after_checkout_code'] ?? '' );
 
 		if ( class_exists( 'WCIPC_Checkout_Customizer' ) ) {
 			$raw_cf                  = isset( $offer['checkout_form'] ) && is_array( $offer['checkout_form'] ) ? $offer['checkout_form'] : array();
@@ -656,6 +664,17 @@ class WCIPC_Offers {
 		$scripts_exclude_admins = array_key_exists( 'scripts_exclude_admins', $data )
 			? ! empty( $data['scripts_exclude_admins'] )
 			: ! empty( $offers[ $id ]['scripts_exclude_admins'] );
+		$raw_cond_mode = array_key_exists( 'scripts_condition_mode', $data )
+			? (string) $data['scripts_condition_mode']
+			: (string) ( $offers[ $id ]['scripts_condition_mode'] ?? 'all' );
+		$scripts_condition_mode = in_array( $raw_cond_mode, array( 'all', 'include', 'exclude' ), true ) ? $raw_cond_mode : 'all';
+		$scripts_condition_match = ( ( array_key_exists( 'scripts_condition_match', $data ) ? (string) $data['scripts_condition_match'] : (string) ( $offers[ $id ]['scripts_condition_match'] ?? 'all' ) ) === 'any' ) ? 'any' : 'all';
+		$raw_cond_rows = array_key_exists( 'scripts_conditions', $data )
+			? $data['scripts_conditions']
+			: ( $offers[ $id ]['scripts_conditions'] ?? array() );
+		$scripts_conditions = class_exists( 'WCIPC_Custom_Scripts' )
+			? WCIPC_Custom_Scripts::sanitize_url_conditions_array( $raw_cond_rows )
+			: ( is_array( $raw_cond_rows ) ? $raw_cond_rows : array() );
 		$before_checkout_code   = array_key_exists( 'before_checkout_code', $data )
 			? ( class_exists( 'WCIPC_Custom_Scripts' ) ? WCIPC_Custom_Scripts::clean_raw_code( $data['before_checkout_code'], $max_code_bytes ) : trim( str_replace( "\0", '', (string) $data['before_checkout_code'] ) ) )
 			: (string) ( $offers[ $id ]['before_checkout_code'] ?? '' );
@@ -704,10 +723,13 @@ class WCIPC_Offers {
 			'landing_canvas'         => $landing_canvas,
 			'checkout_max_width'     => $checkout_max_width,
 			'checkout_form_id'       => $checkout_form_id,
-			'scripts_enabled'        => $scripts_enabled,
-			'scripts_exclude_admins' => $scripts_exclude_admins,
-			'before_checkout_code'   => $before_checkout_code,
-			'after_checkout_code'    => $after_checkout_code,
+			'scripts_enabled'         => $scripts_enabled,
+			'scripts_exclude_admins'  => $scripts_exclude_admins,
+			'scripts_condition_mode'  => $scripts_condition_mode,
+			'scripts_condition_match' => $scripts_condition_match,
+			'scripts_conditions'      => $scripts_conditions,
+			'before_checkout_code'    => $before_checkout_code,
+			'after_checkout_code'     => $after_checkout_code,
 			'updated_at'             => time(),
 		);
 

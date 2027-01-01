@@ -1,5 +1,8 @@
 # FunnelCrafts Changelog
 
+## 1.5.4
+- Added conditional scripts injection based on Page Path or Full URL (Contains, Does Not Contain, Equals, Does Not Equal, Starts With, Ends With, Wildcard) with AND/OR condition matching and multi-rule Header & Footer Conditional Script Rules across Header & Footer Scripts, Offer Funnels, Product Page Direct Checkout, and Catalog Customizer.
+
 ## 1.5.3
 - Restored custom script injectors for Product Page Direct Checkout and Catalog & Category Page Customizer, including CodeMirror IDE editors, head/footer/checkout & archive/block/canvas injection, and admin settings persistence.
 

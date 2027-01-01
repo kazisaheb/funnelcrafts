@@ -104,6 +104,9 @@ class WCIPC_Catalog {
 			// Optional Header & Footer Scripts / Custom CSS for Shop, Category & Catalog Direct Checkout pages.
 			'scripts_enabled'         => true,
 			'scripts_exclude_admins'  => false,
+			'scripts_condition_mode'  => 'all',
+			'scripts_condition_match' => 'all',
+			'scripts_conditions'      => array(),
 			'header_code'             => '',
 			'footer_code'             => '',
 			// Direct Checkout Button behavior.
@@ -1813,6 +1816,13 @@ class WCIPC_Catalog {
 		$existing         = self::get_settings();
 		$can_edit_scripts = class_exists( 'WCIPC_Custom_Scripts' ) && WCIPC_Custom_Scripts::current_user_can_edit();
 		$max_code_bytes   = class_exists( 'WCIPC_Custom_Scripts' ) ? WCIPC_Custom_Scripts::MAX_OFFER_CODE_BYTES : 204800;
+		$url_conds        = class_exists( 'WCIPC_Custom_Scripts' )
+			? WCIPC_Custom_Scripts::sanitize_posted_url_conditions( $posted, 'wcipc_cat_scripts_', $existing )
+			: array(
+				'scripts_condition_mode'  => (string) ( $existing['scripts_condition_mode'] ?? 'all' ),
+				'scripts_condition_match' => (string) ( $existing['scripts_condition_match'] ?? 'all' ),
+				'scripts_conditions'      => is_array( $existing['scripts_conditions'] ?? null ) ? $existing['scripts_conditions'] : array(),
+			);
 
 		$clean = array(
 			'enabled'                 => ! empty( $posted['wcipc_cat_enabled'] ),
@@ -1822,6 +1832,9 @@ class WCIPC_Catalog {
 			'landing_canvas'          => ! empty( $posted['wcipc_cat_landing_canvas'] ),
 			'scripts_enabled'         => $can_edit_scripts ? ! empty( $posted['wcipc_cat_scripts_enabled'] ) : ! empty( $existing['scripts_enabled'] ),
 			'scripts_exclude_admins'  => $can_edit_scripts ? ! empty( $posted['wcipc_cat_scripts_exclude_admins'] ) : ! empty( $existing['scripts_exclude_admins'] ),
+			'scripts_condition_mode'  => $url_conds['scripts_condition_mode'],
+			'scripts_condition_match' => $url_conds['scripts_condition_match'],
+			'scripts_conditions'      => $url_conds['scripts_conditions'],
 			'header_code'             => $can_edit_scripts && isset( $posted['wcipc_cat_header_code'] )
 				? WCIPC_Custom_Scripts::clean_raw_code( $posted['wcipc_cat_header_code'], $max_code_bytes )
 				: (string) ( $existing['header_code'] ?? '' ),
